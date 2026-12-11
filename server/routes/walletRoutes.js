@@ -1,69 +1,110 @@
 const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
+const auth = require('../middleware/auth');
 const User = require('../models/User');
 const Transaction = require('../models/Transaction');
+const market = require('../lib/market');
+const { issueChallenge, verifySolution } = require('../lib/pow');
+const { pendingYield, roundAmount } = require('../lib/staking');
+const { MINING_REWARD, MAX_TX_AMOUNT, STAKING_APY } = require('../lib/config');
+
+// Every wallet operation acts on the account in the JWT - never on an id sent by the client.
+router.use(auth);
 
 function generateTxHash() {
   return '0x' + crypto.randomBytes(32).toString('hex');
 }
 
-// 1. Get Wallet Profile & Balance
-router.get('/profile/:userId', async (req, res) => {
+// Parses a user-supplied amount. Returns a positive number rounded to 8 dp, or null.
+function parseAmount(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_TX_AMOUNT) return null;
+  const rounded = roundAmount(n);
+  return rounded > 0 ? rounded : null;
+}
+
+function publicProfile(user) {
+  return {
+    _id: user._id,
+    username: user.username,
+    walletAddress: user.walletAddress,
+    balance: roundAmount(user.balance),
+    stakedAmount: roundAmount(user.stakedAmount || 0),
+    pendingYield: pendingYield(user),
+    stakingApy: STAKING_APY,
+    lastStakedAt: user.lastStakedAt,
+    createdAt: user.createdAt
+  };
+}
+
+// 1. Wallet profile & balance (for the logged-in user)
+router.get('/profile', async (req, res) => {
   try {
-    const user = await User.findById(req.params.userId).select('-password');
+    const user = await User.findById(req.userId).select('-password');
     if (!user) return res.status(404).json({ message: 'User not found' });
-    res.json(user);
+    res.json(publicProfile(user));
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch user profile' });
+    res.status(500).json({ message: 'Failed to fetch user profile' });
   }
 });
 
-// 2. Mine Coins (simulated Proof-of-Work reward)
+// 2a. Mining: fetch a block template (challenge) to solve
+router.get('/mine/challenge', (req, res) => {
+  res.json({ ...issueChallenge(req.userId), reward: MINING_REWARD });
+});
+
+// 2b. Mining: submit a solved nonce. The server re-hashes it; the reward is fixed server-side.
 router.post('/mine', async (req, res) => {
-  const { userId, amount, nonce, hash } = req.body;
+  const { challenge, nonce } = req.body;
+  const result = verifySolution(req.userId, challenge, Number(nonce));
+  if (!result.ok) return res.status(400).json({ message: result.error });
+
   try {
-    const user = await User.findById(userId);
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      { $inc: { balance: MINING_REWARD } },
+      { new: true }
+    );
     if (!user) return res.status(404).json({ message: 'User not found' });
 
-    const reward = Math.max(1, parseInt(amount) || 5);
-    user.balance += reward;
-    await user.save();
-
-    const txHash = hash || generateTxHash();
+    const blockHeight = (await Transaction.countDocuments({ type: 'mine' })) + 1;
+    const txHash = '0x' + result.hash;
     await Transaction.create({
       userId: user._id,
       type: 'mine',
-      amount: reward,
+      amount: MINING_REWARD,
       txHash,
-      counterparty: `Proof of Work (Nonce: ${nonce || 4281})`
+      blockHeight,
+      counterparty: `Proof of Work (Nonce: ${nonce})`
     });
 
     res.json({
-      message: `Successfully mined block! Reward: ${reward} ATH`,
-      balance: user.balance,
+      success: true,
+      message: `Block #${blockHeight} mined! Reward: ${MINING_REWARD} ATH`,
+      reward: MINING_REWARD,
+      balance: roundAmount(user.balance),
+      blockHeight,
       txHash
     });
   } catch (err) {
     console.error('Mining error:', err);
-    res.status(500).json({ error: 'Mining failed' });
+    res.status(500).json({ message: 'Mining failed' });
   }
 });
 
-// 3. Buy Coins
+// 3. Buy coins with simulated fiat, priced at the live oracle rate
 router.post('/buy', async (req, res) => {
-  const { userId, amount, fiatPaid } = req.body;
+  const fiat = parseAmount(req.body.fiatAmount);
+  if (!fiat) return res.status(400).json({ message: 'Invalid fiat amount' });
+
+  const price = market.getPrice();
+  const coinAmount = roundAmount(Math.floor((fiat / price) * 100) / 100);
+  if (coinAmount <= 0) return res.status(400).json({ message: 'Amount too small' });
+
   try {
-    const coinAmount = parseFloat(amount);
-    if (!coinAmount || coinAmount <= 0) {
-      return res.status(400).json({ message: 'Invalid purchase amount' });
-    }
-
-    const user = await User.findById(userId);
+    const user = await User.findByIdAndUpdate(req.userId, { $inc: { balance: coinAmount } }, { new: true });
     if (!user) return res.status(404).json({ message: 'User not found' });
-
-    user.balance += coinAmount;
-    await user.save();
 
     const txHash = generateTxHash();
     await Transaction.create({
@@ -71,171 +112,159 @@ router.post('/buy', async (req, res) => {
       type: 'buy',
       amount: coinAmount,
       txHash,
-      counterparty: `Fiat Gateway ($${fiatPaid || (coinAmount * 1.25).toFixed(2)})`
+      counterparty: `Fiat Gateway ($${fiat.toFixed(2)} @ $${price})`
     });
 
     res.json({
       success: true,
-      message: `Purchased ${coinAmount} ATH successfully!`,
-      balance: user.balance,
+      message: `Purchased ${coinAmount} ATH for $${fiat.toFixed(2)}`,
+      amount: coinAmount,
+      price,
+      balance: roundAmount(user.balance),
       txHash
     });
   } catch (err) {
     console.error('Buying error:', err);
-    res.status(500).json({ error: 'Purchase failed' });
+    res.status(500).json({ message: 'Purchase failed' });
   }
 });
 
-// 4. P2P Transfer (Send to another user via Wallet Address or Username)
+// 4. P2P transfer to a wallet address or username
 router.post('/transfer', async (req, res) => {
-  const { senderId, recipientIdentifier, amount } = req.body;
-  const transferAmount = parseFloat(amount);
-
-  if (!transferAmount || transferAmount <= 0) {
-    return res.status(400).json({ message: 'Invalid transfer amount' });
-  }
+  const transferAmount = parseAmount(req.body.amount);
+  const recipientIdentifier = String(req.body.recipientIdentifier || '').trim();
+  if (!transferAmount) return res.status(400).json({ message: 'Invalid transfer amount' });
+  if (!recipientIdentifier) return res.status(400).json({ message: 'Recipient is required' });
 
   try {
-    const sender = await User.findById(senderId);
-    if (!sender) return res.status(404).json({ message: 'Sender not found' });
-
-    if (sender.balance < transferAmount) {
-      return res.status(400).json({ message: 'Insufficient funds for transfer' });
-    }
-
-    // Find recipient by walletAddress or username
     const recipient = await User.findOne({
-      $or: [
-        { walletAddress: recipientIdentifier },
-        { username: recipientIdentifier }
-      ]
+      $or: [{ walletAddress: recipientIdentifier }, { username: recipientIdentifier }]
     });
-
-    if (!recipient) {
-      return res.status(404).json({ message: 'Recipient wallet/username not found' });
-    }
-
-    if (recipient._id.toString() === sender._id.toString()) {
+    if (!recipient) return res.status(404).json({ message: 'Recipient wallet/username not found' });
+    if (recipient._id.toString() === String(req.userId)) {
       return res.status(400).json({ message: 'Cannot transfer funds to yourself' });
     }
 
-    // Execute transfer
-    sender.balance -= transferAmount;
-    recipient.balance += transferAmount;
+    // Atomic debit: only succeeds if the balance still covers the amount (prevents double-spend races).
+    const sender = await User.findOneAndUpdate(
+      { _id: req.userId, balance: { $gte: transferAmount } },
+      { $inc: { balance: -transferAmount } },
+      { new: true }
+    );
+    if (!sender) return res.status(400).json({ message: 'Insufficient funds for transfer' });
 
-    await sender.save();
-    await recipient.save();
+    const credited = await User.findByIdAndUpdate(recipient._id, { $inc: { balance: transferAmount } });
+    if (!credited) {
+      // Recipient vanished between lookup and credit - refund the sender.
+      await User.findByIdAndUpdate(sender._id, { $inc: { balance: transferAmount } });
+      return res.status(409).json({ message: 'Recipient no longer exists; transfer reverted' });
+    }
 
     const txHash = generateTxHash();
-
-    // Sender record
-    await Transaction.create({
-      userId: sender._id,
-      type: 'transfer_send',
-      amount: transferAmount,
-      counterparty: recipient.username,
-      txHash
-    });
-
-    // Recipient record
-    await Transaction.create({
-      userId: recipient._id,
-      type: 'transfer_receive',
-      amount: transferAmount,
-      counterparty: sender.username,
-      txHash
-    });
+    await Transaction.insertMany([
+      { userId: sender._id, type: 'transfer_send', amount: transferAmount, counterparty: recipient.username, txHash },
+      { userId: recipient._id, type: 'transfer_receive', amount: transferAmount, counterparty: sender.username, txHash }
+    ]);
 
     res.json({
       success: true,
       message: `Transferred ${transferAmount} ATH to ${recipient.username}`,
-      balance: sender.balance,
+      balance: roundAmount(sender.balance),
       txHash
     });
   } catch (err) {
     console.error('Transfer error:', err);
-    res.status(500).json({ error: 'Transfer transaction failed' });
+    res.status(500).json({ message: 'Transfer transaction failed' });
   }
 });
 
-// 5. Staking (Lock funds to earn yields)
+// 5. Staking vault. Pending yield (8.5% APY) is compounded into the position on every stake/unstake.
 router.post('/stake', async (req, res) => {
-  const { userId, amount, action } = req.body; // action: 'stake' or 'unstake'
-  const stakeAmount = parseFloat(amount);
-
-  if (!stakeAmount || stakeAmount <= 0) {
-    return res.status(400).json({ message: 'Invalid amount' });
+  const { action } = req.body;
+  const amount = parseAmount(req.body.amount);
+  if (!amount) return res.status(400).json({ message: 'Invalid amount' });
+  if (action !== 'stake' && action !== 'unstake') {
+    return res.status(400).json({ message: "Action must be 'stake' or 'unstake'" });
   }
 
   try {
-    const user = await User.findById(userId);
+    const user = await User.findById(req.userId);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
+    const earned = pendingYield(user);
+    const staked = user.stakedAmount || 0;
+
+    if (action === 'stake' && user.balance < amount) {
+      return res.status(400).json({ message: 'Insufficient balance to stake' });
+    }
+    if (action === 'unstake' && staked + earned < amount) {
+      return res.status(400).json({ message: 'Cannot unstake more than currently staked' });
+    }
+
+    const inc =
+      action === 'stake'
+        ? { balance: -amount, stakedAmount: roundAmount(amount + earned) }
+        : { balance: amount, stakedAmount: roundAmount(earned - amount) };
+
+    // Optimistic concurrency: only apply if nothing changed since we read the position.
+    const filter = { _id: user._id, stakedAmount: user.stakedAmount, lastStakedAt: user.lastStakedAt ?? null };
+    if (action === 'stake') filter.balance = { $gte: amount };
+
+    const updated = await User.findOneAndUpdate(
+      filter,
+      { $inc: inc, $set: { lastStakedAt: new Date() } },
+      { new: true }
+    );
+    if (!updated) return res.status(409).json({ message: 'Vault position changed, please try again' });
+
     const txHash = generateTxHash();
-
-    if (action === 'stake') {
-      if (user.balance < stakeAmount) {
-        return res.status(400).json({ message: 'Insufficient balance to stake' });
-      }
-      user.balance -= stakeAmount;
-      user.stakedAmount = (user.stakedAmount || 0) + stakeAmount;
-      user.lastStakedAt = new Date();
-      await user.save();
-
-      await Transaction.create({
+    const records = [];
+    if (earned > 0) {
+      records.push({
         userId: user._id,
-        type: 'stake',
-        amount: stakeAmount,
-        txHash,
-        counterparty: 'Aetherium Staking Vault (8.5% APY)'
-      });
-
-      return res.json({
-        success: true,
-        message: `Staked ${stakeAmount} ATH!`,
-        balance: user.balance,
-        stakedAmount: user.stakedAmount,
-        txHash
-      });
-    } else if (action === 'unstake') {
-      if ((user.stakedAmount || 0) < stakeAmount) {
-        return res.status(400).json({ message: 'Cannot unstake more than currently staked' });
-      }
-      user.stakedAmount -= stakeAmount;
-      user.balance += stakeAmount;
-      await user.save();
-
-      await Transaction.create({
-        userId: user._id,
-        type: 'unstake',
-        amount: stakeAmount,
-        txHash,
-        counterparty: 'Aetherium Staking Vault'
-      });
-
-      return res.json({
-        success: true,
-        message: `Unstaked ${stakeAmount} ATH to main wallet!`,
-        balance: user.balance,
-        stakedAmount: user.stakedAmount,
-        txHash
+        type: 'yield',
+        amount: earned,
+        txHash: generateTxHash(),
+        counterparty: `Staking Rewards (${(STAKING_APY * 100).toFixed(1)}% APY)`
       });
     }
+    records.push({
+      userId: user._id,
+      type: action,
+      amount,
+      txHash,
+      counterparty: `Aetherium Staking Vault (${(STAKING_APY * 100).toFixed(1)}% APY)`
+    });
+    await Transaction.insertMany(records);
+
+    res.json({
+      success: true,
+      message:
+        (action === 'stake' ? `Staked ${amount} ATH` : `Unstaked ${amount} ATH to main wallet`) +
+        (earned > 0 ? ` (+${earned} ATH yield compounded)` : ''),
+      balance: roundAmount(updated.balance),
+      stakedAmount: roundAmount(updated.stakedAmount),
+      yieldClaimed: earned,
+      txHash
+    });
   } catch (err) {
-    res.status(500).json({ error: 'Staking operation failed' });
+    console.error('Staking error:', err);
+    res.status(500).json({ message: 'Staking operation failed' });
   }
 });
 
-// 6. Leaderboard (Top Miners/Holders)
+// 6. Leaderboard - ranked by total holdings (wallet + staked)
 router.get('/leaderboard', async (req, res) => {
   try {
-    const topHolders = await User.find({})
-      .select('username walletAddress balance stakedAmount')
-      .sort({ balance: -1 })
-      .limit(10);
-    res.json(topHolders);
+    const top = await User.aggregate([
+      { $addFields: { totalHoldings: { $add: ['$balance', { $ifNull: ['$stakedAmount', 0] }] } } },
+      { $sort: { totalHoldings: -1 } },
+      { $limit: 10 },
+      { $project: { username: 1, walletAddress: 1, balance: 1, stakedAmount: 1, totalHoldings: 1 } }
+    ]);
+    res.json(top);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to retrieve leaderboard' });
+    res.status(500).json({ message: 'Failed to retrieve leaderboard' });
   }
 });
 

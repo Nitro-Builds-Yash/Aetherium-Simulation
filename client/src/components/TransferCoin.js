@@ -31,7 +31,6 @@ export default function TransferCoin() {
     try {
       setLoading(true);
       const res = await axios.post(`${API_URL}/wallet/transfer`, {
-        senderId: user._id,
         recipientIdentifier: recipient.trim(),
         amount: transferAmount
       });
@@ -39,7 +38,7 @@ export default function TransferCoin() {
       toast.success(res.data.message || 'Transfer completed successfully');
       setRecipient('');
       setAmount('');
-      refreshUserData(user._id);
+      refreshUserData();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Transfer failed');
     } finally {

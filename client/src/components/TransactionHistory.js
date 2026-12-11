@@ -14,7 +14,7 @@ export default function TransactionHistory() {
       if (!user?._id) return;
       try {
         setLoading(true);
-        const res = await axios.get(`${API_URL}/transactions/${user._id}`);
+        const res = await axios.get(`${API_URL}/transactions`);
         setTransactions(res.data);
       } catch (err) {
         console.error('Error fetching transactions:', err);
@@ -93,13 +93,14 @@ export default function TransactionHistory() {
                         tx.type === 'mine' ? 'pill-gold' :
                         tx.type === 'buy' ? 'pill-green' :
                         tx.type === 'transfer_send' ? 'pill-rose' :
-                        tx.type === 'transfer_receive' ? 'pill-cyan' : 'pill-purple'
+                        tx.type === 'transfer_receive' ? 'pill-cyan' :
+                        tx.type === 'yield' ? 'pill-green' : 'pill-purple'
                       }`}>
                         {tx.type.replace('_', ' ').toUpperCase()}
                       </span>
                     </td>
                     <td style={{ fontWeight: 800, fontFamily: 'var(--font-code)' }}>
-                      {tx.type === 'transfer_send' ? '-' : '+'}{tx.amount} ATH
+                      {tx.type === 'transfer_send' || tx.type === 'stake' ? '-' : '+'}{tx.amount} ATH
                     </td>
                     <td style={{ color: '#cbd5e1' }}>
                       {tx.counterparty || 'Consensus Network'}

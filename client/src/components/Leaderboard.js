@@ -82,10 +82,10 @@ export default function Leaderboard() {
                       {m.walletAddress ? `${m.walletAddress.slice(0, 8)}...${m.walletAddress.slice(-6)}` : '0x...'}
                     </td>
                     <td style={{ fontFamily: 'var(--font-code)', color: '#c084fc', fontWeight: 700 }}>
-                      {m.stakedAmount || 0} ATH
+                      {(m.stakedAmount || 0).toLocaleString(undefined, { maximumFractionDigits: 4 })} ATH
                     </td>
                     <td style={{ fontWeight: 900, fontFamily: 'var(--font-code)', color: '#34d399', fontSize: '1.05rem' }}>
-                      {m.balance?.toLocaleString() || 0} ATH
+                      {(m.totalHoldings ?? (m.balance || 0) + (m.stakedAmount || 0)).toLocaleString(undefined, { maximumFractionDigits: 4 })} ATH
                     </td>
                   </tr>
                 ))}

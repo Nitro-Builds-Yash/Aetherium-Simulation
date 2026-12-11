@@ -41,14 +41,14 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (user?._id) {
-      refreshUserData(user._id);
+      refreshUserData();
       fetchRecentTx();
     }
   }, [user?._id]);
 
   const fetchRecentTx = async () => {
     try {
-      const res = await axios.get(`${API_URL}/transactions/${user._id}`);
+      const res = await axios.get(`${API_URL}/transactions`);
       setRecentTx(res.data.slice(0, 6));
     } catch (err) {
       console.warn('Could not load recent txs:', err.message);
@@ -67,7 +67,7 @@ export default function Dashboard() {
   const balance = user?.balance || 0;
   const staked = user?.stakedAmount || 0;
   const totalBalance = balance + staked;
-  const usdValue = (totalBalance * (marketStats?.price || 3.48)).toFixed(2);
+  const usdValue = (totalBalance * (marketStats?.price || 1.25)).toFixed(2);
 
   const chartLabels = marketStats.history.length > 0 
     ? marketStats.history.map(h => h.time) 
@@ -196,7 +196,7 @@ export default function Dashboard() {
             {balance?.toLocaleString()} <span style={{ fontSize: '1.25rem', color: '#00f2fe' }}>ATH</span>
           </div>
           <div style={{ fontSize: '0.88rem', color: '#94a3b8', marginTop: '0.5rem', fontFamily: 'var(--font-mono)' }}>
-            ≈ ${(balance * (marketStats?.price || 3.48)).toFixed(2)} USD
+            ≈ ${(balance * (marketStats?.price || 1.25)).toFixed(2)} USD
           </div>
         </div>
 
@@ -390,13 +390,14 @@ export default function Dashboard() {
                         tx.type === 'mine' ? 'pill-gold' :
                         tx.type === 'buy' ? 'pill-green' :
                         tx.type === 'transfer_send' ? 'pill-rose' :
-                        tx.type === 'transfer_receive' ? 'pill-cyan' : 'pill-purple'
+                        tx.type === 'transfer_receive' ? 'pill-cyan' :
+                        tx.type === 'yield' ? 'pill-green' : 'pill-purple'
                       }`}>
                         {tx.type.replace('_', ' ').toUpperCase()}
                       </span>
                     </td>
                     <td style={{ fontWeight: 800, fontFamily: 'var(--font-mono)', fontSize: '0.98rem' }}>
-                      {tx.type === 'transfer_send' ? (
+                      {tx.type === 'transfer_send' || tx.type === 'stake' ? (
                         <span style={{ color: '#fb7185' }}>-{tx.amount} ATH</span>
                       ) : (
                         <span style={{ color: '#10b981' }}>+{tx.amount} ATH</span>

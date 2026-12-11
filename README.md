@@ -52,12 +52,12 @@ flowchart LR
 
 | Module | Architecture & Protocol | Interface & Graphics |
 | :--- | :--- | :--- |
-| **Proof-of-Work Mining Engine** | Cryptographic nonce verification matching leading-zero difficulty (`0000*`) via SHA-256 hashing. | Hardware telemetry HUD displaying real-time hashrate (**84.21 GH/s**), core thermal tracking, and candidate hash stream. |
+| **Proof-of-Work Mining Engine** | Server-issued block templates; the browser searches nonces with real SHA-256 (Web Crypto) and the server re-hashes to verify the `0000*` difficulty. Fixed 5 ATH reward, replay-protected. | Hardware telemetry HUD showing the measured hashrate, core thermal tracking, and the live candidate hash stream. |
 | **Real-Time Price Oracle** | WebSocket streaming engine broadcasting periodic market variations with supply/demand drift. | Chart.js glowing area chart with custom dark tooltips and volume trends. |
-| **Liquidity Staking Vault** | Automated yield contract with lock/unlock state handling. | Interactive tab controls with live 8.5% APY compounding metrics. |
+| **Liquidity Staking Vault** | Yield accrues continuously at 8.5% APY and compounds into the position on every stake/unstake. | Interactive tab controls with a live, ticking accrued-yield counter. |
 | **P2P Transfer Network** | Direct client-to-client transaction settlement with zero network fees. | Streamlined transfer modal supporting usernames and `0x...` hex wallet addresses. |
 | **Audit Ledger** | Permanent transaction indexing linked by unique cryptographic transaction hashes. | Multi-tier filterable data table with status badges and timestamping. |
-| **Rankings Leaderboard** | Real-time database query sorting by total balances and staking allocations. | Ranking table with custom tier badges and wallet address masking. |
+| **Rankings Leaderboard** | Aggregation pipeline ranking users by total holdings (wallet + staked). | Ranking table with custom tier badges and wallet address masking. |
 
 ---
 
@@ -97,7 +97,8 @@ Aetherium-Simulation/
     ├── models/                      # User & Transaction Mongoose schemas
     ├── routes/                      # REST endpoints for Auth, Wallet, and Ledger
     ├── middleware/                  # JWT authentication middleware
-    ├── server.js                    # Express server & Market Simulation Engine
+    ├── lib/                         # Config, price oracle, PoW verifier, staking math
+    ├── server.js                    # Express server & WebSocket price feed
     ├── package.json                 # Backend dependencies
     └── .env.example                 # Configuration template
 ```
@@ -114,6 +115,7 @@ Aetherium-Simulation/
 ```bash
 cd server
 npm install
+cp .env.example .env   # then set JWT_SECRET to a long random string
 node server.js
 ```
 *Server starts on `http://localhost:5000` with WebSocket support enabled.*
@@ -125,3 +127,33 @@ npm install
 npm start
 ```
 *Client application launches on `http://localhost:3000`.*
+
+*Set `REACT_APP_SERVER_URL` if the backend is not on `http://localhost:5000`.*
+
+---
+
+## API Reference
+
+All `/api/wallet/*` and `/api/transactions/*` routes require `Authorization: Bearer <JWT>` and act on the logged-in account only.
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| POST | `/api/auth/signup` | Create an account (+100 ATH welcome bonus) |
+| POST | `/api/auth/login` | Returns a 7-day JWT |
+| GET | `/api/wallet/profile` | Balance, staked amount and pending yield |
+| GET | `/api/wallet/mine/challenge` | Get a signed block template `{ challenge, seed, difficulty }` |
+| POST | `/api/wallet/mine` | Submit `{ challenge, nonce }`; the server checks `SHA-256(seed + nonce)` |
+| POST | `/api/wallet/buy` | `{ fiatAmount }`, priced at the live oracle rate |
+| POST | `/api/wallet/transfer` | `{ recipientIdentifier, amount }` (username or `0x` address) |
+| POST | `/api/wallet/stake` | `{ action: 'stake' \| 'unstake', amount }` |
+| GET | `/api/wallet/leaderboard` | Top 10 by total holdings |
+| GET | `/api/transactions` | Your last 50 transactions |
+| GET | `/api/transactions/ledger/recent` | Global ledger feed |
+| GET | `/api/market/stats` | Current price and history (public) |
+| GET | `/api/health` | Server and database status (public) |
+
+### Security Notes
+- Balances only change through atomic, conditional MongoDB updates, so concurrent requests can't double-spend.
+- Mining rewards are fixed server-side, and each PoW challenge is bound to one user, expires after 5 minutes and can only be redeemed once.
+- Login returns the same error for unknown users and wrong passwords, and inputs are type-checked to block NoSQL operator injection.
+
