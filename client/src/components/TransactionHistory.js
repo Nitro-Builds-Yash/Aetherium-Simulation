@@ -1,121 +1,127 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { useAuth, API_URL } from '../context/AuthContext';
-import { History, ExternalLink, Filter } from 'lucide-react';
+import { Download, Search, RefreshCw } from 'lucide-react';
+import TxTable from './TxTable';
+import { txMeta } from '../utils/format';
+
+const FILTERS = [
+  { key: 'all', label: 'All', match: () => true },
+  { key: 'mine', label: 'Mining', match: (t) => t === 'mine' },
+  { key: 'buy', label: 'Buys', match: (t) => t === 'buy' },
+  { key: 'transfer', label: 'Transfers', match: (t) => t.startsWith('transfer') },
+  { key: 'stake', label: 'Staking', match: (t) => ['stake', 'unstake', 'yield'].includes(t) }
+];
 
 export default function TransactionHistory() {
   const { user } = useAuth();
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
+
+  const fetchHistory = async () => {
+    try {
+      setLoading(true);
+      const res = await axios.get(`${API_URL}/transactions`);
+      setTransactions(res.data);
+    } catch (err) {
+      console.error('Error fetching transactions:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchHistory = async () => {
-      if (!user?._id) return;
-      try {
-        setLoading(true);
-        const res = await axios.get(`${API_URL}/transactions`);
-        setTransactions(res.data);
-      } catch (err) {
-        console.error('Error fetching transactions:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchHistory();
+    if (user?._id) fetchHistory();
   }, [user?._id]);
 
-  const filtered = transactions.filter(tx => {
-    if (filter === 'all') return true;
-    return tx.type.toLowerCase().includes(filter);
-  });
+  const filtered = useMemo(() => {
+    const f = FILTERS.find((x) => x.key === filter);
+    const q = query.trim().toLowerCase();
+    return transactions.filter(
+      (tx) =>
+        f.match(tx.type) &&
+        (!q ||
+          (tx.counterparty || '').toLowerCase().includes(q) ||
+          (tx.txHash || '').toLowerCase().includes(q) ||
+          txMeta(tx.type).label.toLowerCase().includes(q))
+    );
+  }, [transactions, filter, query]);
+
+  const counts = useMemo(
+    () => Object.fromEntries(FILTERS.map((f) => [f.key, transactions.filter((t) => f.match(t.type)).length])),
+    [transactions]
+  );
+
+  const exportCsv = () => {
+    const rows = [['type', 'amount_ath', 'counterparty', 'tx_hash', 'date']].concat(
+      filtered.map((tx) => [tx.type, tx.amount, tx.counterparty || '', tx.txHash, new Date(tx.date).toISOString()])
+    );
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `aetherium-ledger-${user?.username || 'wallet'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2.5rem', flexWrap: 'wrap', gap: '1.2rem' }}>
-        <div>
-          <h1 style={{ fontSize: '2.4rem', fontWeight: 900 }}>Blockchain Transaction Ledger</h1>
-          <p style={{ color: '#94a3b8', marginTop: '0.4rem' }}>
-            Permanent, auditable record of all mining, purchases, transfers, and staking operations
-          </p>
-        </div>
+      <div className="page-header">
+        <h1 className="page-title">Transaction Ledger</h1>
+        <p className="page-subtitle">Auditable record of your mining, purchases, transfers and staking</p>
+      </div>
 
-        {/* Filter buttons */}
-        <div style={{ display: 'flex', gap: '0.4rem', background: 'rgba(3, 7, 18, 0.8)', padding: '0.35rem', borderRadius: '14px', border: '1px solid rgba(168, 85, 247, 0.25)' }}>
-          {['all', 'mine', 'buy', 'transfer', 'stake'].map(f => (
+      <div className="toolbar">
+        <div className="segmented" role="tablist">
+          {FILTERS.map((f) => (
             <button
-              key={f}
-              onClick={() => setFilter(f)}
-              style={{
-                background: filter === f ? 'linear-gradient(135deg, #9333ea, #6366f1)' : 'transparent',
-                color: filter === f ? '#fff' : '#94a3b8',
-                border: 'none',
-                padding: '0.45rem 0.95rem',
-                borderRadius: '10px',
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                textTransform: 'capitalize'
-              }}
+              key={f.key}
+              role="tab"
+              aria-selected={filter === f.key}
+              className={filter === f.key ? 'active' : ''}
+              onClick={() => setFilter(f.key)}
             >
-              {f}
+              {f.label} <span className="count">{counts[f.key] || 0}</span>
             </button>
           ))}
+        </div>
+
+        <div className="toolbar-right">
+          <div className="search-box">
+            <Search size={15} />
+            <input
+              placeholder="Search user, hash…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search transactions"
+            />
+          </div>
+          <button className="btn-aether btn-ghost btn-sm" onClick={fetchHistory} title="Refresh">
+            <RefreshCw size={15} className={loading ? 'spin' : ''} />
+          </button>
+          <button className="btn-aether btn-ghost btn-sm" onClick={exportCsv} disabled={!filtered.length}>
+            <Download size={15} /> CSV
+          </button>
         </div>
       </div>
 
       <div className="aether-card" style={{ padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ textAlign: 'center', padding: '4rem', color: '#94a3b8' }}>
-            Syncing blockchain records...
-          </div>
-        ) : filtered.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
-            No transaction records found for this filter.
+        {loading && !transactions.length ? (
+          <div className="skeleton-list">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="skeleton-row" />
+            ))}
           </div>
         ) : (
-          <div className="custom-table-container" style={{ border: 'none' }}>
-            <table className="custom-table">
-              <thead>
-                <tr>
-                  <th>Event Type</th>
-                  <th>Amount</th>
-                  <th>Counterparty / Channel</th>
-                  <th>Transaction Hash</th>
-                  <th>Timestamp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map(tx => (
-                  <tr key={tx._id}>
-                    <td>
-                      <span className={`pill-badge ${
-                        tx.type === 'mine' ? 'pill-gold' :
-                        tx.type === 'buy' ? 'pill-green' :
-                        tx.type === 'transfer_send' ? 'pill-rose' :
-                        tx.type === 'transfer_receive' ? 'pill-cyan' :
-                        tx.type === 'yield' ? 'pill-green' : 'pill-purple'
-                      }`}>
-                        {tx.type.replace('_', ' ').toUpperCase()}
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 800, fontFamily: 'var(--font-code)' }}>
-                      {tx.type === 'transfer_send' || tx.type === 'stake' ? '-' : '+'}{tx.amount} ATH
-                    </td>
-                    <td style={{ color: '#cbd5e1' }}>
-                      {tx.counterparty || 'Consensus Network'}
-                    </td>
-                    <td style={{ fontFamily: 'var(--font-code)', fontSize: '0.85rem', color: '#38bdf8' }}>
-                      {tx.txHash ? `${tx.txHash.slice(0, 10)}...${tx.txHash.slice(-6)}` : 'N/A'}
-                    </td>
-                    <td style={{ color: '#64748b', fontSize: '0.88rem' }}>
-                      {new Date(tx.date).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TxTable
+            transactions={filtered}
+            emptyMessage={
+              transactions.length ? 'No transactions match this filter.' : 'No transactions yet. Mine a block or buy some ATH to get started.'
+            }
+          />
         )}
       </div>
     </div>

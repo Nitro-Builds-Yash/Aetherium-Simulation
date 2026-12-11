@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import axios from 'axios';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth, API_URL } from '../context/AuthContext';
 import toast from 'react-hot-toast';
-import { Lock, User, ArrowRight, Cpu } from 'lucide-react';
+import { ArrowRight, Cpu, Loader2 } from 'lucide-react';
+import PasswordInput from './PasswordInput';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -11,6 +12,7 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -24,7 +26,7 @@ export default function Login() {
       const res = await axios.post(`${API_URL}/auth/login`, { username, password });
       login(res.data.user, res.data.token);
       toast.success(`Welcome back, ${res.data.user.username}`);
-      navigate('/dashboard');
+      navigate(location.state?.from || '/dashboard', { replace: true });
     } catch (err) {
       toast.error(err.response?.data?.message || 'Authentication failed');
     } finally {
@@ -33,7 +35,7 @@ export default function Login() {
   };
 
   return (
-    <div style={{ maxWidth: '460px', margin: '3.5rem auto' }} className="aether-card">
+    <div style={{ maxWidth: '460px', margin: '2.5rem auto' }} className="aether-card static">
       <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
         <div style={{
           width: 64,
@@ -58,8 +60,11 @@ export default function Login() {
 
       <form onSubmit={handleLogin}>
         <div className="input-group">
-          <label className="input-label">Username</label>
+          <label className="input-label" htmlFor="login-username">Username</label>
           <input 
+            id="login-username"
+            autoComplete="username"
+            autoFocus
             type="text" 
             className="form-input" 
             placeholder="Enter username"
@@ -70,15 +75,8 @@ export default function Login() {
         </div>
 
         <div className="input-group">
-          <label className="input-label">Password</label>
-          <input 
-            type="password" 
-            className="form-input" 
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
+          <label className="input-label" htmlFor="login-password">Password</label>
+          <PasswordInput id="login-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
 
         <button 
@@ -87,7 +85,7 @@ export default function Login() {
           style={{ width: '100%', padding: '1.1rem', fontSize: '1.05rem', marginTop: '0.8rem', borderRadius: '16px' }}
           disabled={loading}
         >
-          {loading ? 'Authenticating...' : <>Sign In <ArrowRight size={20} /></>}
+          {loading ? <><Loader2 size={20} className="spin" /> Signing in…</> : <>Sign In <ArrowRight size={20} /></>}
         </button>
       </form>
 

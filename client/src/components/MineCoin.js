@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { useAuth, API_URL } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -23,6 +23,21 @@ export default function MineCoin() {
   const [hashRate, setHashRate] = useState('0 H/s');
   const [rigHeat, setRigHeat] = useState(42);
   const [blocksSolvedCount, setBlocksSolvedCount] = useState(0);
+  const [sessionEarned, setSessionEarned] = useState(0);
+  const [attempts, setAttempts] = useState(0);
+  const [solved, setSolved] = useState(false);
+  const [autoMine, setAutoMine] = useState(false);
+  const stopRef = useRef(false);
+  const autoRef = useRef(false);
+
+  useEffect(() => {
+    autoRef.current = autoMine;
+  }, [autoMine]);
+
+  // Stop the hashing loop if the user navigates away mid-block.
+  useEffect(() => () => {
+    stopRef.current = true;
+  }, []);
 
   useEffect(() => {
     let heatInterval;
@@ -60,7 +75,9 @@ export default function MineCoin() {
       return;
     }
 
+    stopRef.current = false;
     setMining(true);
+    setSolved(false);
     setLastReward(null);
 
     try {
@@ -74,6 +91,11 @@ export default function MineCoin() {
       let found = null;
 
       while (!found) {
+        if (stopRef.current) {
+          setMining(false);
+          setHashRate('0 H/s');
+          return;
+        }
         const nonces = Array.from({ length: BATCH }, (_, i) => currentNonce + i);
         const hashes = await Promise.all(nonces.map((n) => sha256Hex(template.seed + n)));
         const idx = hashes.findIndex((h) => h.startsWith(target));
@@ -85,6 +107,7 @@ export default function MineCoin() {
 
         const elapsedSec = (performance.now() - started) / 1000;
         setNonce(found ? found.nonce : currentNonce);
+        setAttempts(found ? found.nonce + 1 : currentNonce);
         setHashOutput(found ? found.hash : hashes[hashes.length - 1]);
         setHashRate(formatRate((currentNonce + (found ? idx + 1 : 0)) / Math.max(elapsedSec, 0.001)));
         // Yield to the browser so the HUD keeps animating
@@ -106,11 +129,25 @@ export default function MineCoin() {
     });
 
     setMining(false);
+    setSolved(true);
     setHashRate('0 H/s');
     setLastReward(res.data.reward);
     setBlocksSolvedCount((prev) => prev + 1);
+    setSessionEarned((prev) => prev + res.data.reward);
     toast.success(res.data.message || `Block confirmed! +${res.data.reward} ATH awarded.`);
     refreshUserData();
+
+    // Auto-mine: queue the next block after a short pause so the result is visible.
+    if (autoRef.current && !stopRef.current) {
+      setTimeout(() => {
+        if (autoRef.current && !stopRef.current) startMiningSimulation();
+      }, 1200);
+    }
+  };
+
+  const stopMining = () => {
+    stopRef.current = true;
+    setAutoMine(false);
   };
 
   return (
@@ -174,7 +211,10 @@ export default function MineCoin() {
             <Layers size={16} /> BLOCKS MINED
           </div>
           <div style={{ fontSize: '1.6rem', fontWeight: 900, fontFamily: 'var(--font-code)', color: '#fff', marginTop: '0.4rem' }}>
-            #{blocksSolvedCount}
+            {blocksSolvedCount}
+          </div>
+          <div style={{ fontSize: '0.8rem', color: '#34d399', marginTop: '0.2rem', fontFamily: 'var(--font-code)' }}>
+            +{sessionEarned} ATH this session
           </div>
         </div>
       </div>
@@ -213,7 +253,16 @@ export default function MineCoin() {
             letterSpacing: '0.05em',
             lineHeight: 1.6
           }}>
-            {hashOutput}
+            {solved ? (
+              <>
+                <span style={{ color: '#34d399', textShadow: '0 0 12px rgba(52, 211, 153, 0.7)' }}>
+                  {hashOutput.slice(0, difficulty.length)}
+                </span>
+                <span style={{ color: '#cbd5e1' }}>{hashOutput.slice(difficulty.length)}</span>
+              </>
+            ) : (
+              hashOutput
+            )}
           </div>
 
           <div style={{
@@ -226,7 +275,8 @@ export default function MineCoin() {
             color: '#94a3b8',
             fontSize: '0.88rem'
           }}>
-            <span>Validated Nonce: <strong style={{ color: '#fff' }}>{nonce}</strong></span>
+            <span>{solved ? 'Winning' : 'Current'} Nonce: <strong style={{ color: '#fff' }}>{nonce.toLocaleString()}</strong></span>
+            <span>Hashes Tried: <strong style={{ color: '#fff', fontFamily: 'var(--font-code)' }}>{attempts.toLocaleString()}</strong></span>
             <span>Block Reward: <strong style={{ color: '#34d399', fontFamily: 'var(--font-code)' }}>+5.00 ATH</strong></span>
           </div>
         </div>
@@ -254,18 +304,24 @@ export default function MineCoin() {
         )}
 
         <div style={{ marginTop: '2.2rem', textAlign: 'center' }}>
-          <button 
-            onClick={startMiningSimulation} 
-            disabled={mining}
-            className="btn-aether btn-cyan"
-            style={{ minWidth: '280px', padding: '1.15rem 3rem', fontSize: '1.15rem', borderRadius: '9999px' }}
+          <button
+            onClick={mining ? stopMining : startMiningSimulation}
+            className={`btn-aether ${mining ? 'btn-danger' : 'btn-crystal'}`}
+            style={{ minWidth: '260px', padding: '1.1rem 2.5rem', fontSize: '1.1rem', borderRadius: '9999px' }}
           >
             {mining ? (
-              <>Crunching Proof-of-Work...</>
+              <><Activity size={22} className="spin" /> Stop Mining</>
             ) : (
-              <><Pickaxe size={24} /> Start Mining</>
+              <><Pickaxe size={22} /> {blocksSolvedCount ? 'Mine Next Block' : 'Start Mining'}</>
             )}
           </button>
+          <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'center' }}>
+            <label className="switch" title="Automatically start the next block after each confirmation">
+              <input type="checkbox" checked={autoMine} onChange={(e) => setAutoMine(e.target.checked)} />
+              <span className="track" />
+              Auto-mine continuous blocks
+            </label>
+          </div>
         </div>
       </div>
 

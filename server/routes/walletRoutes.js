@@ -253,16 +253,42 @@ router.post('/stake', async (req, res) => {
   }
 });
 
-// 6. Leaderboard - ranked by total holdings (wallet + staked)
+// 6. Resolve a transfer recipient so the UI can confirm who will receive the funds
+router.get('/resolve', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.status(400).json({ message: 'Query is required' });
+  try {
+    const user = await User.findOne({ $or: [{ walletAddress: q }, { username: q }] }).select('username walletAddress');
+    if (!user) return res.status(404).json({ message: 'No wallet found for that username or address' });
+    res.json({ username: user.username, walletAddress: user.walletAddress, isSelf: String(user._id) === String(req.userId) });
+  } catch (err) {
+    res.status(500).json({ message: 'Lookup failed' });
+  }
+});
+
+// 7. Leaderboard - ranked by total holdings (wallet + staked), plus the caller's own rank
+const HOLDINGS = { $add: ['$balance', { $ifNull: ['$stakedAmount', 0] }] };
+
 router.get('/leaderboard', async (req, res) => {
   try {
-    const top = await User.aggregate([
-      { $addFields: { totalHoldings: { $add: ['$balance', { $ifNull: ['$stakedAmount', 0] }] } } },
-      { $sort: { totalHoldings: -1 } },
-      { $limit: 10 },
-      { $project: { username: 1, walletAddress: 1, balance: 1, stakedAmount: 1, totalHoldings: 1 } }
+    const [top, me, totalUsers] = await Promise.all([
+      User.aggregate([
+        { $addFields: { totalHoldings: HOLDINGS } },
+        { $sort: { totalHoldings: -1, createdAt: 1 } },
+        { $limit: 10 },
+        { $project: { username: 1, walletAddress: 1, balance: 1, stakedAmount: 1, totalHoldings: 1 } }
+      ]),
+      User.findById(req.userId).select('username balance stakedAmount'),
+      User.estimatedDocumentCount()
     ]);
-    res.json(top);
+
+    let myRank = null;
+    if (me) {
+      const mine = me.balance + (me.stakedAmount || 0);
+      const ahead = await User.countDocuments({ $expr: { $gt: [HOLDINGS, mine] } });
+      myRank = { rank: ahead + 1, username: me.username, totalHoldings: roundAmount(mine) };
+    }
+    res.json({ top, me: myRank, totalUsers });
   } catch (err) {
     res.status(500).json({ message: 'Failed to retrieve leaderboard' });
   }

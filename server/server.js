@@ -30,11 +30,11 @@ app.use('/api/wallet', walletRoutes);
 app.use('/api/transactions', transactionRoutes);
 app.get('/api/market/stats', (req, res) => res.json(market.getStats()));
 
-// Periodic simulated price movement every 8 seconds
-setInterval(() => io.emit('priceUpdate', market.tick()), 8000);
+// Simulated price movement: broadcast only the new point; clients append it to their history.
+setInterval(() => io.emit('priceUpdate', market.tick()), market.TICK_MS);
 
 io.on('connection', (socket) => {
-  socket.emit('priceUpdate', { price: market.getPrice(), history: market.getHistory() });
+  socket.emit('priceSnapshot', { price: market.getPrice(), history: market.getHistory() });
 });
 
 mongoose

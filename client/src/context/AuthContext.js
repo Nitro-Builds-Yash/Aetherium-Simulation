@@ -23,7 +23,6 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(() => localStorage.getItem('aetherium_token') || null);
   const [marketStats, setMarketStats] = useState({
     price: 1.25,
-    change24h: '+0.00%',
     history: []
   });
 
@@ -72,14 +71,21 @@ export const AuthProvider = ({ children }) => {
       .then((res) => setMarketStats((prev) => ({ ...prev, ...res.data })))
       .catch(() => {});
 
+    const MAX_POINTS = 450; // one hour at 8s ticks, matches the server
+    socket.on('priceSnapshot', (data) => {
+      setMarketStats((prev) => ({ ...prev, price: data.price, history: data.history || prev.history }));
+    });
     socket.on('priceUpdate', (data) => {
       setMarketStats((prev) => ({
         ...prev,
         price: data.price,
-        history: data.history || prev.history
+        history: data.point ? [...prev.history, data.point].slice(-MAX_POINTS) : prev.history
       }));
     });
-    return () => socket.off('priceUpdate');
+    return () => {
+      socket.off('priceUpdate');
+      socket.off('priceSnapshot');
+    };
   }, []);
 
   const login = (userData, jwtToken) => {

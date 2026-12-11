@@ -1,22 +1,21 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth, API_URL } from '../context/AuthContext';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
-import { 
-  Cpu, 
-  TrendingUp, 
-  Pickaxe, 
-  ArrowUpRight, 
-  Send, 
-  Layers, 
-  Copy, 
-  Check, 
-  Shield, 
-  Zap, 
-  ArrowRight,
+import toast from 'react-hot-toast';
+import {
+  Cpu,
+  TrendingUp,
   TrendingDown,
-  Clock,
-  ExternalLink
+  Pickaxe,
+  ShoppingBag,
+  Send,
+  Layers,
+  Copy,
+  Check,
+  Wallet,
+  Zap,
+  ArrowRight,
+  PieChart
 } from 'lucide-react';
 import { Line } from 'react-chartjs-2';
 import {
@@ -25,77 +24,108 @@ import {
   LinearScale,
   PointElement,
   LineElement,
-  Title,
   Tooltip,
   Filler
 } from 'chart.js';
-import toast from 'react-hot-toast';
+import { useAuth, API_URL } from '../context/AuthContext';
+import TxTable from './TxTable';
+import { formatATH, formatUSD, shortAddress } from '../utils/format';
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Filler);
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Filler);
+
+// Window sizes in minutes; the oracle keeps one hour of history.
+const TIMEFRAMES = [
+  { key: '5M', minutes: 5 },
+  { key: '15M', minutes: 15 },
+  { key: '30M', minutes: 30 },
+  { key: '1H', minutes: 60 }
+];
+
+const QUICK_ACTIONS = [
+  { to: '/mine', icon: Pickaxe, title: 'Mine Blocks', sub: 'SHA-256 PoW rig', color: '#fbbf24' },
+  { to: '/buy', icon: ShoppingBag, title: 'Buy Tokens', sub: 'Fiat gateway', color: '#10b981' },
+  { to: '/transfer', icon: Send, title: 'P2P Transfer', sub: 'Send by name or 0x', color: '#00f2fe' },
+  { to: '/stake', icon: Layers, title: 'Staking Vault', sub: '8.5% APY pool', color: '#a855f7' }
+];
+
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 export default function Dashboard() {
   const { user, marketStats, refreshUserData } = useAuth();
   const [copied, setCopied] = useState(false);
   const [recentTx, setRecentTx] = useState([]);
-  const [timeframe, setTimeframe] = useState('1H');
+  const [txLoading, setTxLoading] = useState(true);
+  const [timeframe, setTimeframe] = useState('15M');
+  const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    if (user?._id) {
-      refreshUserData();
-      fetchRecentTx();
-    }
+    if (!user?._id) return;
+    refreshUserData();
+    axios
+      .get(`${API_URL}/transactions`)
+      .then((res) => setRecentTx(res.data.slice(0, 6)))
+      .catch((err) => console.warn('Could not load recent txs:', err.message))
+      .finally(() => setTxLoading(false));
   }, [user?._id]);
 
-  const fetchRecentTx = async () => {
-    try {
-      const res = await axios.get(`${API_URL}/transactions`);
-      setRecentTx(res.data.slice(0, 6));
-    } catch (err) {
-      console.warn('Could not load recent txs:', err.message);
-    }
-  };
+  // Re-render every second so accrued staking yield ticks up live.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   const copyWallet = () => {
-    if (user?.walletAddress) {
-      navigator.clipboard.writeText(user.walletAddress);
-      setCopied(true);
-      toast.success('Wallet address copied to clipboard');
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!user?.walletAddress) return;
+    navigator.clipboard?.writeText(user.walletAddress);
+    setCopied(true);
+    toast.success('Wallet address copied');
+    setTimeout(() => setCopied(false), 2000);
   };
 
+  const price = marketStats?.price || 0;
   const balance = user?.balance || 0;
   const staked = user?.stakedAmount || 0;
-  const totalBalance = balance + staked;
-  const usdValue = (totalBalance * (marketStats?.price || 1.25)).toFixed(2);
+  const apy = user?.stakingApy ?? 0.085;
+  const accrued =
+    staked > 0 && user?.lastStakedAt ? staked * apy * (Math.max(0, now - new Date(user.lastStakedAt)) / YEAR_MS) : 0;
+  const totalAth = balance + staked + accrued;
+  const stakedShare = totalAth > 0 ? ((staked + accrued) / totalAth) * 100 : 0;
 
-  const chartLabels = marketStats.history.length > 0 
-    ? marketStats.history.map(h => h.time) 
-    : ['10:00', '10:05', '10:10', '10:15', '10:20'];
-  const chartValues = marketStats.history.length > 0 
-    ? marketStats.history.map(h => h.price) 
-    : [3.15, 3.28, 3.42, 3.39, 3.48];
+  // Slice history to the selected window and compute its change.
+  const windowed = useMemo(() => {
+    const tf = TIMEFRAMES.find((t) => t.key === timeframe);
+    const cutoff = Date.now() - tf.minutes * 60 * 1000;
+    return (marketStats.history || []).filter((p) => p.t >= cutoff);
+  }, [marketStats.history, timeframe]);
+
+  const first = windowed[0]?.price || price;
+  const changePct = first ? ((price - first) / first) * 100 : 0;
+  const up = changePct >= 0;
+  const lineColor = up ? '#10b981' : '#f43f5e';
 
   const chartData = {
-    labels: chartLabels,
+    labels: windowed.map((p) =>
+      new Date(p.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: timeframe === '5M' ? '2-digit' : undefined })
+    ),
     datasets: [
       {
         fill: true,
         label: 'ATH / USD',
-        data: chartValues,
-        borderColor: '#00f2fe',
-        borderWidth: 2.5,
+        data: windowed.map((p) => p.price),
+        borderColor: lineColor,
+        borderWidth: 2,
         backgroundColor: (context) => {
-          const ctx = context.chart.ctx;
-          const gradient = ctx.createLinearGradient(0, 0, 0, 240);
-          gradient.addColorStop(0, 'rgba(0, 242, 254, 0.28)');
-          gradient.addColorStop(1, 'rgba(0, 242, 254, 0.0)');
+          const { ctx, chartArea } = context.chart;
+          if (!chartArea) return 'transparent';
+          const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+          gradient.addColorStop(0, up ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.28)');
+          gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
           return gradient;
         },
-        tension: 0.38,
-        pointRadius: 2,
-        pointBackgroundColor: '#00f2fe',
-        pointHoverRadius: 6
+        tension: 0.3,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        pointHoverBackgroundColor: lineColor
       }
     ]
   };
@@ -103,18 +133,16 @@ export default function Dashboard() {
   const chartOptions = {
     responsive: true,
     maintainAspectRatio: false,
+    animation: { duration: 300 },
+    interaction: { mode: 'index', intersect: false },
     scales: {
-      x: { 
-        grid: { color: 'rgba(255, 255, 255, 0.03)' }, 
-        ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 10 } } 
+      x: {
+        grid: { display: false },
+        ticks: { color: '#64748b', maxTicksLimit: 6, maxRotation: 0, font: { family: 'JetBrains Mono', size: 10 } }
       },
-      y: { 
-        grid: { color: 'rgba(255, 255, 255, 0.03)' }, 
-        ticks: { 
-          color: '#64748b', 
-          font: { family: 'JetBrains Mono', size: 10 },
-          callback: (value) => `$${value.toFixed(2)}`
-        } 
+      y: {
+        grid: { color: 'rgba(255, 255, 255, 0.04)' },
+        ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 10 }, callback: (v) => `$${v.toFixed(3)}` }
       }
     },
     plugins: {
@@ -122,299 +150,174 @@ export default function Dashboard() {
       tooltip: {
         backgroundColor: '#0d111a',
         titleColor: '#94a3b8',
-        bodyColor: '#00f2fe',
+        bodyColor: '#f8fafc',
         borderColor: 'rgba(255, 255, 255, 0.1)',
         borderWidth: 1,
         padding: 10,
-        cornerRadius: 8
+        cornerRadius: 8,
+        displayColors: false,
+        callbacks: { label: (ctx) => `$${ctx.parsed.y.toFixed(4)}` }
       }
     }
   };
 
   return (
     <div>
-      {/* Header Banner */}
-      <div className="aether-card" style={{
-        background: 'linear-gradient(135deg, rgba(0, 242, 254, 0.06) 0%, rgba(79, 172, 254, 0.04) 50%, rgba(16, 22, 34, 0.7) 100%)',
-        border: '1px solid rgba(0, 242, 254, 0.2)',
-        marginBottom: '2rem',
-        display: 'flex',
-        flexWrap: 'wrap',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: '2rem'
-      }}>
-        <div style={{ flex: '1 1 400px' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', background: 'rgba(0, 242, 254, 0.12)', border: '1px solid rgba(0, 242, 254, 0.3)', padding: '0.3rem 0.85rem', borderRadius: '9999px', fontSize: '0.8rem', color: '#00f2fe', fontWeight: 700, marginBottom: '0.9rem' }}>
-            <Cpu size={14} /> SIMULATION TESTNET // ONLINE
+      {/* Header */}
+      <div className="aether-card hero-card">
+        <div style={{ flex: '1 1 340px' }}>
+          <div className="status-chip">
+            <span className="live-dot" /> SIMULATION TESTNET · ONLINE
           </div>
-          <h1 style={{ fontSize: '2.4rem', fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.15 }}>
-            Portfolio Overview, <span style={{ background: 'linear-gradient(135deg, #00f2fe, #4facfe)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>{user?.username}</span>
+          <h1 className="page-title" style={{ marginTop: '0.8rem' }}>
+            Welcome back, <span className="gradient-text">{user?.username}</span>
           </h1>
-          <p style={{ color: '#94a3b8', fontSize: '0.95rem', marginTop: '0.4rem', maxWidth: '600px' }}>
-            Decentralized cryptocurrency simulation environment. Manage simulated digital assets, participate in Proof-of-Work block validation, and explore decentralized transactions.
-          </p>
+          <p className="page-subtitle">Your portfolio, live market and recent activity at a glance.</p>
         </div>
 
-        {/* Wallet Address Card */}
-        <div style={{
-          background: 'rgba(13, 17, 26, 0.85)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: '16px',
-          padding: '1.2rem 1.6rem',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '1.2rem',
-          boxShadow: '0 10px 25px rgba(0, 0, 0, 0.5)'
-        }}>
+        <div className="wallet-chip">
           <div>
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: 700 }}>
-              Primary Wallet Address
-            </div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.96rem', fontWeight: 700, color: '#f8fafc', marginTop: '0.3rem' }}>
-              {user?.walletAddress ? `${user.walletAddress.slice(0, 10)}...${user.walletAddress.slice(-6)}` : 'Generating...'}
+            <div className="micro-label">Wallet address</div>
+            <div className="mono" style={{ fontWeight: 700, marginTop: '0.3rem' }} title={user?.walletAddress}>
+              {user?.walletAddress ? shortAddress(user.walletAddress, 10, 6) : 'Generating…'}
             </div>
           </div>
-          <button 
-            onClick={copyWallet} 
-            className="btn-aether btn-ghost" 
-            style={{ padding: '0.6rem', borderRadius: '10px' }}
-            title="Copy address"
-          >
+          <button onClick={copyWallet} className="btn-aether btn-ghost btn-icon" aria-label="Copy wallet address">
             {copied ? <Check size={18} color="#10b981" /> : <Copy size={18} />}
           </button>
         </div>
       </div>
 
-      {/* Metrics Row */}
+      {/* Metrics */}
       <div className="stats-grid">
-        <div className="stat-box">
+        <div className="stat-box stat-highlight">
           <div className="stat-box-label">
-            <Zap size={16} color="#00f2fe" /> Available Balance
+            <PieChart size={16} color="#c084fc" /> Portfolio Value
           </div>
-          <div className="stat-box-value">
-            {balance?.toLocaleString()} <span style={{ fontSize: '1.25rem', color: '#00f2fe' }}>ATH</span>
-          </div>
-          <div style={{ fontSize: '0.88rem', color: '#94a3b8', marginTop: '0.5rem', fontFamily: 'var(--font-mono)' }}>
-            ≈ ${(balance * (marketStats?.price || 1.25)).toFixed(2)} USD
+          <div className="stat-box-value">{formatUSD(totalAth * price)}</div>
+          <div className="stat-foot">
+            {formatATH(totalAth)} ATH total
+            <div className="alloc-bar" title={`${stakedShare.toFixed(1)}% staked`}>
+              <span style={{ width: `${100 - stakedShare}%`, background: '#00f2fe' }} />
+              <span style={{ width: `${stakedShare}%`, background: '#a855f7' }} />
+            </div>
+            <div className="alloc-legend">
+              <span><i style={{ background: '#00f2fe' }} /> Wallet</span>
+              <span><i style={{ background: '#a855f7' }} /> Staked {stakedShare.toFixed(0)}%</span>
+            </div>
           </div>
         </div>
 
         <div className="stat-box">
           <div className="stat-box-label">
-            <TrendingUp size={16} color="#4facfe" /> ATH Market Price
+            <Wallet size={16} color="#00f2fe" /> Available Balance
           </div>
           <div className="stat-box-value">
-            ${marketStats.price.toFixed(4)}
+            {formatATH(balance)} <span className="unit">ATH</span>
           </div>
-          <div style={{ fontSize: '0.88rem', color: '#10b981', marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <span className="pill-badge pill-green">ORACLE ONLINE</span>
-            <span>+8.64% (24h)</span>
+          <div className="stat-foot mono">≈ {formatUSD(balance * price)}</div>
+        </div>
+
+        <div className="stat-box">
+          <div className="stat-box-label">
+            <Layers size={16} color="#a855f7" /> Staked
+          </div>
+          <div className="stat-box-value">
+            {formatATH(staked)} <span className="unit">ATH</span>
+          </div>
+          <div className="stat-foot">
+            Accruing <span className="mono" style={{ color: '#34d399', fontWeight: 700 }}>+{accrued.toFixed(6)}</span> at{' '}
+            {(apy * 100).toFixed(1)}% APY
           </div>
         </div>
 
         <div className="stat-box">
           <div className="stat-box-label">
-            <Shield size={16} color="#10b981" /> Total Staked
+            <Zap size={16} color="#4facfe" /> ATH Price
           </div>
-          <div className="stat-box-value">
-            {staked?.toLocaleString()} <span style={{ fontSize: '1.25rem', color: '#10b981' }}>ATH</span>
-          </div>
-          <div style={{ fontSize: '0.88rem', color: '#94a3b8', marginTop: '0.5rem' }}>
-            Estimated yield: <span style={{ color: '#10b981', fontWeight: 700 }}>8.50% APY</span>
+          <div className="stat-box-value mono">${price.toFixed(4)}</div>
+          <div className="stat-foot">
+            <span className={`change ${up ? 'up' : 'down'}`}>
+              {up ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+              {up ? '+' : ''}
+              {changePct.toFixed(2)}%
+            </span>{' '}
+            past {timeframe.toLowerCase().replace('m', ' min').replace('1h', '1 hour')}
           </div>
         </div>
       </div>
 
-      {/* Market Chart & Operations */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1.6rem', marginBottom: '2.4rem' }}>
-        {/* Real-Time Price Chart */}
+      {/* Chart & quick actions */}
+      <div className="two-col">
         <div className="aether-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.4rem' }}>
+          <div className="card-head">
             <div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Price Index</h3>
-              <p style={{ fontSize: '0.82rem', color: '#94a3b8' }}>Real-time price feed via Socket.io</p>
+              <h3 className="card-title">ATH / USD</h3>
+              <p className="card-sub">Live oracle feed · updates every 8s</p>
             </div>
-            
-            {/* Timeframe selector */}
-            <div style={{ display: 'flex', gap: '0.35rem', background: 'rgba(13, 17, 26, 0.8)', padding: '0.25rem', borderRadius: '10px' }}>
-              {['1H', '24H', '7D', 'ALL'].map(t => (
+            <div className="segmented segmented-sm" role="tablist" aria-label="Chart timeframe">
+              {TIMEFRAMES.map((t) => (
                 <button
-                  key={t}
-                  onClick={() => setTimeframe(t)}
-                  style={{
-                    background: timeframe === t ? 'rgba(0, 242, 254, 0.15)' : 'transparent',
-                    color: timeframe === t ? '#00f2fe' : '#64748b',
-                    border: 'none',
-                    padding: '0.3rem 0.65rem',
-                    borderRadius: '6px',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    cursor: 'pointer'
-                  }}
+                  key={t.key}
+                  role="tab"
+                  aria-selected={timeframe === t.key}
+                  className={timeframe === t.key ? 'active' : ''}
+                  onClick={() => setTimeframe(t.key)}
                 >
-                  {t}
+                  {t.key}
                 </button>
               ))}
             </div>
           </div>
-          <div style={{ height: '250px', width: '100%' }}>
-            <Line data={chartData} options={chartOptions} />
+          <div style={{ height: 260 }}>
+            {windowed.length > 1 ? (
+              <Line data={chartData} options={chartOptions} />
+            ) : (
+              <div className="empty-state">Waiting for price data…</div>
+            )}
           </div>
         </div>
 
-        {/* Quick Operations Matrix */}
         <div className="aether-card">
-          <div style={{ marginBottom: '1.4rem' }}>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Quick Actions</h3>
-            <p style={{ fontSize: '0.82rem', color: '#94a3b8' }}>Initiate simulation network operations</p>
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">Quick Actions</h3>
+              <p className="card-sub">Jump straight into the network</p>
+            </div>
           </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.1rem' }}>
-            <Link to="/mine" style={{ textDecoration: 'none' }}>
-              <div className="aether-card" style={{ padding: '1.4rem 1rem', textAlign: 'center', background: 'rgba(13, 17, 26, 0.6)' }}>
-                <div style={{
-                  width: 48,
-                  height: 48,
-                  margin: '0 auto 0.8rem',
-                  borderRadius: 14,
-                  background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.1))',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fbbf24'
-                }}>
-                  <Pickaxe size={24} />
+          <div className="action-grid">
+            {QUICK_ACTIONS.map(({ to, icon: Icon, title, sub, color }) => (
+              <Link key={to} to={to} className="action-tile">
+                <div className="action-icon" style={{ color, background: `${color}22` }}>
+                  <Icon size={22} />
                 </div>
-                <div style={{ fontWeight: 800, fontSize: '1rem', color: '#fff' }}>Mine Blocks</div>
-                <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.2rem' }}>Proof-of-Work Rig</div>
-              </div>
-            </Link>
-
-            <Link to="/buy" style={{ textDecoration: 'none' }}>
-              <div className="aether-card" style={{ padding: '1.4rem 1rem', textAlign: 'center', background: 'rgba(13, 17, 26, 0.6)' }}>
-                <div style={{
-                  width: 48,
-                  height: 48,
-                  margin: '0 auto 0.8rem',
-                  borderRadius: 14,
-                  background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(5, 150, 105, 0.1))',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#10b981'
-                }}>
-                  <ArrowUpRight size={24} />
-                </div>
-                <div style={{ fontWeight: 800, fontSize: '1rem', color: '#fff' }}>Buy Tokens</div>
-                <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.2rem' }}>Fiat Gateway</div>
-              </div>
-            </Link>
-
-            <Link to="/transfer" style={{ textDecoration: 'none' }}>
-              <div className="aether-card" style={{ padding: '1.4rem 1rem', textAlign: 'center', background: 'rgba(13, 17, 26, 0.6)' }}>
-                <div style={{
-                  width: 48,
-                  height: 48,
-                  margin: '0 auto 0.8rem',
-                  borderRadius: 14,
-                  background: 'linear-gradient(135deg, rgba(0, 242, 254, 0.2), rgba(79, 172, 254, 0.1))',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#00f2fe'
-                }}>
-                  <Send size={24} />
-                </div>
-                <div style={{ fontWeight: 800, fontSize: '1rem', color: '#fff' }}>P2P Transfer</div>
-                <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.2rem' }}>Direct Send</div>
-              </div>
-            </Link>
-
-            <Link to="/stake" style={{ textDecoration: 'none' }}>
-              <div className="aether-card" style={{ padding: '1.4rem 1rem', textAlign: 'center', background: 'rgba(13, 17, 26, 0.6)' }}>
-                <div style={{
-                  width: 48,
-                  height: 48,
-                  margin: '0 auto 0.8rem',
-                  borderRadius: 14,
-                  background: 'linear-gradient(135deg, rgba(121, 40, 202, 0.2), rgba(168, 85, 247, 0.1))',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#a855f7'
-                }}>
-                  <Layers size={24} />
-                </div>
-                <div style={{ fontWeight: 800, fontSize: '1rem', color: '#fff' }}>Staking Vault</div>
-                <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.2rem' }}>8.50% APY Pool</div>
-              </div>
-            </Link>
+                <div className="action-title">{title}</div>
+                <div className="action-sub">{sub}</div>
+              </Link>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Transaction History Table */}
+      {/* Recent activity */}
       <div className="aether-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+        <div className="card-head">
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Recent Transactions</h3>
-            <p style={{ fontSize: '0.82rem', color: '#94a3b8' }}>Latest blockchain records for this wallet</p>
+            <h3 className="card-title">Recent Activity</h3>
+            <p className="card-sub">Latest ledger entries for this wallet</p>
           </div>
-          <Link to="/history" className="btn-aether btn-ghost" style={{ padding: '0.5rem 1.1rem', fontSize: '0.85rem', borderRadius: '9999px' }}>
-            Full Transaction History <ArrowRight size={14} />
+          <Link to="/history" className="btn-aether btn-ghost btn-sm">
+            View all <ArrowRight size={14} />
           </Link>
         </div>
-
-        {recentTx.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
-            No transactions found. Begin by mining a block or purchasing tokens.
+        {txLoading ? (
+          <div className="skeleton-list">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="skeleton-row" />
+            ))}
           </div>
         ) : (
-          <div className="custom-table-container">
-            <table className="custom-table">
-              <thead>
-                <tr>
-                  <th>Event Type</th>
-                  <th>Amount</th>
-                  <th>Counterparty / Channel</th>
-                  <th>Transaction Hash</th>
-                  <th>Timestamp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentTx.map(tx => (
-                  <tr key={tx._id}>
-                    <td>
-                      <span className={`pill-badge ${
-                        tx.type === 'mine' ? 'pill-gold' :
-                        tx.type === 'buy' ? 'pill-green' :
-                        tx.type === 'transfer_send' ? 'pill-rose' :
-                        tx.type === 'transfer_receive' ? 'pill-cyan' :
-                        tx.type === 'yield' ? 'pill-green' : 'pill-purple'
-                      }`}>
-                        {tx.type.replace('_', ' ').toUpperCase()}
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 800, fontFamily: 'var(--font-mono)', fontSize: '0.98rem' }}>
-                      {tx.type === 'transfer_send' || tx.type === 'stake' ? (
-                        <span style={{ color: '#fb7185' }}>-{tx.amount} ATH</span>
-                      ) : (
-                        <span style={{ color: '#10b981' }}>+{tx.amount} ATH</span>
-                      )}
-                    </td>
-                    <td style={{ color: '#cbd5e1' }}>{tx.counterparty || 'Simulation Gateway'}</td>
-                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.84rem', color: '#00f2fe' }}>
-                      {tx.txHash ? `${tx.txHash.slice(0, 10)}...${tx.txHash.slice(-6)}` : 'N/A'}
-                    </td>
-                    <td style={{ color: '#64748b', fontSize: '0.85rem' }}>
-                      {new Date(tx.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TxTable transactions={recentTx} emptyMessage={<>No transactions yet. <Link to="/mine">Mine your first block <Cpu size={13} /></Link></>} />
         )}
       </div>
     </div>

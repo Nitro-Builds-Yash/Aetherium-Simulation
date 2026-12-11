@@ -1,49 +1,51 @@
 // Simulated price oracle. Shared by the HTTP API, the WebSocket feed and the buy route,
 // so purchases are always priced at the same live rate the UI shows.
-let currentPrice = 1.25;
-const priceHistory = [
-  { time: '10:00', price: 1.15 },
-  { time: '10:05', price: 1.18 },
-  { time: '10:10', price: 1.22 },
-  { time: '10:15', price: 1.2 },
-  { time: '10:20', price: 1.25 }
-];
-const openPrice = priceHistory[0].price;
+const TICK_MS = 8000;
+const MAX_POINTS = Math.ceil((60 * 60 * 1000) / TICK_MS); // keep one hour of history
 
 const round4 = (n) => Math.round(n * 10000) / 10000;
+// Multiplicative random walk: roughly +/-0.35% per tick with a slight upward drift.
+const step = (p) => p * (Math.random() - 0.495) * 0.012;
 
-function getPrice() {
-  return round4(currentPrice);
-}
+let currentPrice = 1.25;
+const priceHistory = [];
 
-function getHistory() {
-  return priceHistory;
-}
+// Seed an hour of history (walking backwards from the start price) so charts aren't empty on boot.
+(function seed() {
+  let p = currentPrice;
+  const now = Date.now();
+  for (let i = 0; i < MAX_POINTS; i++) {
+    priceHistory.unshift({ t: now - i * TICK_MS, price: round4(p) });
+    p = Math.max(0.1, p - step(p));
+  }
+})();
+
+const getPrice = () => round4(currentPrice);
+const getHistory = () => priceHistory;
 
 function getStats() {
   const price = getPrice();
-  const changePct = ((price - openPrice) / openPrice) * 100;
+  const open = priceHistory[0].price;
+  const changePct = ((price - open) / open) * 100;
+  const prices = priceHistory.map((p) => p.price);
   return {
     symbol: 'ATH',
     name: 'Aetherium Token',
     price,
-    change24h: `${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`,
+    change1h: round4(changePct),
+    high1h: Math.max(...prices),
+    low1h: Math.min(...prices),
     history: priceHistory
   };
 }
 
+// Advances the price one step and returns only the new point (clients append it).
 function tick() {
-  const delta = (Math.random() - 0.48) * 0.05; // slight upward drift
-  currentPrice = Math.max(0.1, currentPrice + delta);
-
-  const now = new Date();
-  const time = [now.getHours(), now.getMinutes(), now.getSeconds()]
-    .map((v, i) => (i === 0 ? String(v) : String(v).padStart(2, '0')))
-    .join(':');
-
-  priceHistory.push({ time, price: getPrice() });
-  if (priceHistory.length > 20) priceHistory.shift();
-  return { price: getPrice(), history: priceHistory };
+  currentPrice = Math.max(0.1, currentPrice + step(currentPrice));
+  const point = { t: Date.now(), price: getPrice() };
+  priceHistory.push(point);
+  if (priceHistory.length > MAX_POINTS) priceHistory.shift();
+  return { price: point.price, point };
 }
 
-module.exports = { getPrice, getHistory, getStats, tick };
+module.exports = { getPrice, getHistory, getStats, tick, TICK_MS, MAX_POINTS };
