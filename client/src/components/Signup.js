@@ -3,7 +3,33 @@ import axios from 'axios';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth, API_URL } from '../context/AuthContext';
 import toast from 'react-hot-toast';
-import { UserPlus, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { UserPlus, ArrowRight, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import PasswordInput from './PasswordInput';
+
+// Mirrors the server's validation rules so problems show before submitting.
+const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
+function passwordStrength(pw) {
+  let score = 0;
+  if (pw.length >= 6) score++;
+  if (pw.length >= 10) score++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  return Math.min(score, 4);
+}
+const STRENGTH = [
+  { label: 'Too short', color: '#f43f5e' },
+  { label: 'Weak', color: '#f97316' },
+  { label: 'Fair', color: '#fbbf24' },
+  { label: 'Good', color: '#34d399' },
+  { label: 'Strong', color: '#10b981' }
+];
+
+const Hint = ({ ok, children }) => (
+  <div className={`input-hint ${ok ? 'ok' : 'err'}`}>
+    {ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />} {children}
+  </div>
+);
 
 export default function Signup() {
   const [username, setUsername] = useState('');
@@ -13,8 +39,18 @@ export default function Signup() {
   const { login } = useAuth();
   const navigate = useNavigate();
 
+  const usernameOk = USERNAME_RE.test(username);
+  const passwordOk = password.length >= 6;
+  const matchOk = password === confirmPassword;
+  const strength = passwordStrength(password);
+  const formOk = usernameOk && passwordOk && matchOk;
+
   const handleSignup = async (e) => {
     e.preventDefault();
+    if (!formOk) {
+      toast.error('Please fix the highlighted fields');
+      return;
+    }
     if (password !== confirmPassword) {
       toast.error('Passwords do not match');
       return;
@@ -34,7 +70,7 @@ export default function Signup() {
   };
 
   return (
-    <div style={{ maxWidth: '460px', margin: '3rem auto' }} className="aether-card">
+    <div style={{ maxWidth: '460px', margin: '2.5rem auto' }} className="aether-card static">
       <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
         <div style={{
           width: 64,
@@ -70,48 +106,61 @@ export default function Signup() {
 
       <form onSubmit={handleSignup}>
         <div className="input-group">
-          <label className="input-label">Username</label>
+          <label className="input-label" htmlFor="su-username">Username</label>
           <input 
+            id="su-username"
             type="text" 
             className="form-input" 
-            placeholder="Choose username"
+            placeholder="3-20 letters, numbers or _"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            autoFocus
             required
           />
+          {username && <Hint ok={usernameOk}>{usernameOk ? 'Looks good' : '3-20 characters: letters, numbers, underscore'}</Hint>}
         </div>
 
         <div className="input-group">
-          <label className="input-label">Password</label>
-          <input 
-            type="password" 
-            className="form-input" 
+          <label className="input-label" htmlFor="su-password">Password</label>
+          <PasswordInput
+            id="su-password"
             placeholder="Minimum 6 characters"
+            autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            required
           />
+          {password && (
+            <>
+              <div className="alloc-bar" style={{ marginTop: '0.6rem' }}>
+                <span style={{ width: `${(Math.max(strength, 0.4) / 4) * 100}%`, background: STRENGTH[strength].color }} />
+              </div>
+              <div className="input-hint" style={{ color: STRENGTH[strength].color }}>
+                {passwordOk ? `Strength: ${STRENGTH[strength].label}` : 'At least 6 characters required'}
+              </div>
+            </>
+          )}
         </div>
 
         <div className="input-group">
-          <label className="input-label">Confirm Password</label>
-          <input 
-            type="password" 
-            className="form-input" 
+          <label className="input-label" htmlFor="su-confirm">Confirm Password</label>
+          <PasswordInput
+            id="su-confirm"
             placeholder="Repeat password"
+            autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
-            required
           />
+          {confirmPassword && <Hint ok={matchOk}>{matchOk ? 'Passwords match' : "Passwords don't match"}</Hint>}
         </div>
 
         <button 
           type="submit" 
           className="btn-aether btn-emerald" 
           style={{ width: '100%', padding: '1.1rem', fontSize: '1.05rem', marginTop: '0.8rem', borderRadius: '16px' }}
-          disabled={loading}
+          disabled={loading || !formOk}
         >
-          {loading ? 'Creating Wallet...' : <>Claim 100 ATH & Register <ArrowRight size={20} /></>}
+          {loading ? <><Loader2 size={20} className="spin" /> Creating wallet…</> : <>Claim 100 ATH & Register <ArrowRight size={20} /></>}
         </button>
       </form>
 

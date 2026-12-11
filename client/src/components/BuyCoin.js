@@ -9,7 +9,7 @@ export default function BuyCoin() {
   const [fiatAmount, setFiatAmount] = useState('100');
   const [loading, setLoading] = useState(false);
 
-  const tokenPrice = marketStats?.price || 3.48;
+  const tokenPrice = marketStats?.price || 1.25;
   const tokensToReceive = fiatAmount ? (parseFloat(fiatAmount) / tokenPrice).toFixed(2) : '0.00';
 
   const handleBuy = async (e) => {
@@ -27,14 +27,13 @@ export default function BuyCoin() {
 
     try {
       setLoading(true);
+      // The server prices the order at the live oracle rate; we only send the fiat amount.
       const res = await axios.post(`${API_URL}/wallet/buy`, {
-        userId: user._id,
-        amount: amountNum,
-        fiatPaid: parseFloat(fiatAmount)
+        fiatAmount: parseFloat(fiatAmount)
       });
 
-      toast.success(`Success! Added ${amountNum} ATH to your wallet`);
-      refreshUserData(user._id);
+      toast.success(`Success! Added ${res.data.amount} ATH to your wallet`);
+      refreshUserData();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Purchase failed');
     } finally {

@@ -4,7 +4,9 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const router = express.Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'hashforge_super_secret_key';
+const { JWT_SECRET } = require('../lib/config');
+
+const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 
 // Signup Route
 router.post('/signup', async (req, res) => {
@@ -12,6 +14,12 @@ router.post('/signup', async (req, res) => {
   try {
     if (!username || !password) {
       return res.status(400).json({ message: 'Username and password required' });
+    }
+    if (typeof username !== 'string' || !USERNAME_RE.test(username)) {
+      return res.status(400).json({ message: 'Username must be 3-20 letters, numbers or underscores' });
+    }
+    if (typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters' });
     }
 
     const existingUser = await User.findOne({ username });
@@ -47,13 +55,13 @@ router.post('/login', async (req, res) => {
     if (!username || !password) {
       return res.status(400).json({ message: 'Username and password required' });
     }
-
-    const user = await User.findOne({ username });
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
+    if (typeof username !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ message: 'Invalid credentials' });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
+    const user = await User.findOne({ username });
+    // Same response for unknown user and wrong password, so usernames can't be probed.
+    const isMatch = user ? await bcrypt.compare(password, user.password) : false;
     if (!isMatch) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }

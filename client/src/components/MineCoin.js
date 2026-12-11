@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { useAuth, API_URL } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -18,11 +18,26 @@ export default function MineCoin() {
   const [mining, setMining] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [hashOutput, setHashOutput] = useState('0000000000000000000000000000000000000000000000000000000000000000');
-  const [difficulty] = useState('0000');
+  const [difficulty, setDifficulty] = useState('0000');
   const [lastReward, setLastReward] = useState(null);
-  const [hashRate, setHashRate] = useState('0.00 GH/s');
+  const [hashRate, setHashRate] = useState('0 H/s');
   const [rigHeat, setRigHeat] = useState(42);
   const [blocksSolvedCount, setBlocksSolvedCount] = useState(0);
+  const [sessionEarned, setSessionEarned] = useState(0);
+  const [attempts, setAttempts] = useState(0);
+  const [solved, setSolved] = useState(false);
+  const [autoMine, setAutoMine] = useState(false);
+  const stopRef = useRef(false);
+  const autoRef = useRef(false);
+
+  useEffect(() => {
+    autoRef.current = autoMine;
+  }, [autoMine]);
+
+  // Stop the hashing loop if the user navigates away mid-block.
+  useEffect(() => () => {
+    stopRef.current = true;
+  }, []);
 
   useEffect(() => {
     let heatInterval;
@@ -38,55 +53,101 @@ export default function MineCoin() {
     return () => clearInterval(heatInterval);
   }, [mining]);
 
+  // Real SHA-256 proof-of-work, computed in the browser with the Web Crypto API.
+  // The server issues a random seed; we search for a nonce where SHA-256(seed + nonce)
+  // starts with `difficulty` hex zeros, then the server re-verifies the hash.
+  const encoder = new TextEncoder();
+  const sha256Hex = async (text) => {
+    const buf = await crypto.subtle.digest('SHA-256', encoder.encode(text));
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+  };
+
+  const formatRate = (hps) =>
+    hps >= 1e6 ? `${(hps / 1e6).toFixed(2)} MH/s` : hps >= 1e3 ? `${(hps / 1e3).toFixed(2)} kH/s` : `${hps.toFixed(0)} H/s`;
+
   const startMiningSimulation = async () => {
     if (!user?._id) {
       toast.error('Connect your wallet first');
       return;
     }
+    if (!window.crypto?.subtle) {
+      toast.error('Web Crypto unavailable - open the app over https or localhost');
+      return;
+    }
 
+    stopRef.current = false;
     setMining(true);
+    setSolved(false);
     setLastReward(null);
-    setHashRate((75 + Math.random() * 20).toFixed(2) + ' GH/s');
-
-    let currentNonce = Math.floor(Math.random() * 250000);
-    let attempts = 0;
-    const interval = setInterval(() => {
-      currentNonce += 23;
-      attempts += 1;
-      setNonce(currentNonce);
-      const fakeHash = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-      setHashOutput(fakeHash);
-
-      if (attempts >= 25) {
-        clearInterval(interval);
-        completeMining(currentNonce);
-      }
-    }, 65);
-  };
-
-  const completeMining = async (finalNonce) => {
-    const validHash = '0000' + Array.from({ length: 60 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-    setHashOutput(validHash);
-    setHashRate('0.00 GH/s');
 
     try {
-      const reward = 5;
-      const res = await axios.post(`${API_URL}/wallet/mine`, {
-        userId: user._id,
-        amount: reward,
-        nonce: finalNonce,
-        hash: '0x' + validHash
-      });
+      const { data: template } = await axios.get(`${API_URL}/wallet/mine/challenge`);
+      const target = '0'.repeat(template.difficulty);
+      setDifficulty(target);
 
-      setMining(false);
-      setLastReward(reward);
-      setBlocksSolvedCount(prev => prev + 1);
-      toast.success(`Block confirmed! +${reward} ATH awarded.`);
-      refreshUserData(user._id);
+      const BATCH = 1500;
+      const started = performance.now();
+      let currentNonce = 0;
+      let found = null;
+
+      while (!found) {
+        if (stopRef.current) {
+          setMining(false);
+          setHashRate('0 H/s');
+          return;
+        }
+        const nonces = Array.from({ length: BATCH }, (_, i) => currentNonce + i);
+        const hashes = await Promise.all(nonces.map((n) => sha256Hex(template.seed + n)));
+        const idx = hashes.findIndex((h) => h.startsWith(target));
+        if (idx !== -1) {
+          found = { nonce: nonces[idx], hash: hashes[idx] };
+        } else {
+          currentNonce += BATCH;
+        }
+
+        const elapsedSec = (performance.now() - started) / 1000;
+        setNonce(found ? found.nonce : currentNonce);
+        setAttempts(found ? found.nonce + 1 : currentNonce);
+        setHashOutput(found ? found.hash : hashes[hashes.length - 1]);
+        setHashRate(formatRate((currentNonce + (found ? idx + 1 : 0)) / Math.max(elapsedSec, 0.001)));
+        // Yield to the browser so the HUD keeps animating
+        await new Promise((r) => setTimeout(r, 0));
+      }
+
+      await completeMining(template.challenge, found);
     } catch (err) {
       setMining(false);
-      toast.error('Mining validation failed');
+      setHashRate('0 H/s');
+      toast.error(err.response?.data?.message || 'Mining failed');
     }
+  };
+
+  const completeMining = async (challenge, solution) => {
+    const res = await axios.post(`${API_URL}/wallet/mine`, {
+      challenge,
+      nonce: solution.nonce
+    });
+
+    setMining(false);
+    setSolved(true);
+    setHashRate('0 H/s');
+    setLastReward(res.data.reward);
+    setBlocksSolvedCount((prev) => prev + 1);
+    setSessionEarned((prev) => prev + res.data.reward);
+    toast.success(res.data.message || `Block confirmed! +${res.data.reward} ATH awarded.`);
+    refreshUserData();
+
+    // Auto-mine: queue the next block after a short pause so the result is visible.
+    if (autoRef.current && !stopRef.current) {
+      setTimeout(() => {
+        if (autoRef.current && !stopRef.current) startMiningSimulation();
+      }, 1200);
+    }
+  };
+
+  const stopMining = () => {
+    stopRef.current = true;
+    setAutoMine(false);
   };
 
   return (
@@ -112,7 +173,7 @@ export default function MineCoin() {
           Cryptographic Mining Terminal
         </h1>
         <p style={{ color: '#94a3b8', fontSize: '0.98rem', marginTop: '0.4rem' }}>
-          Simulated SHA-256 Proof-of-Work hardware node. Discover valid nonces to confirm blocks and earn block rewards.
+          Browser-based SHA-256 Proof-of-Work node, verified by the server. Discover valid nonces to confirm blocks and earn block rewards.
         </p>
       </div>
 
@@ -150,7 +211,10 @@ export default function MineCoin() {
             <Layers size={16} /> BLOCKS MINED
           </div>
           <div style={{ fontSize: '1.6rem', fontWeight: 900, fontFamily: 'var(--font-code)', color: '#fff', marginTop: '0.4rem' }}>
-            #{blocksSolvedCount}
+            {blocksSolvedCount}
+          </div>
+          <div style={{ fontSize: '0.8rem', color: '#34d399', marginTop: '0.2rem', fontFamily: 'var(--font-code)' }}>
+            +{sessionEarned} ATH this session
           </div>
         </div>
       </div>
@@ -189,7 +253,16 @@ export default function MineCoin() {
             letterSpacing: '0.05em',
             lineHeight: 1.6
           }}>
-            {hashOutput}
+            {solved ? (
+              <>
+                <span style={{ color: '#34d399', textShadow: '0 0 12px rgba(52, 211, 153, 0.7)' }}>
+                  {hashOutput.slice(0, difficulty.length)}
+                </span>
+                <span style={{ color: '#cbd5e1' }}>{hashOutput.slice(difficulty.length)}</span>
+              </>
+            ) : (
+              hashOutput
+            )}
           </div>
 
           <div style={{
@@ -202,7 +275,8 @@ export default function MineCoin() {
             color: '#94a3b8',
             fontSize: '0.88rem'
           }}>
-            <span>Validated Nonce: <strong style={{ color: '#fff' }}>{nonce}</strong></span>
+            <span>{solved ? 'Winning' : 'Current'} Nonce: <strong style={{ color: '#fff' }}>{nonce.toLocaleString()}</strong></span>
+            <span>Hashes Tried: <strong style={{ color: '#fff', fontFamily: 'var(--font-code)' }}>{attempts.toLocaleString()}</strong></span>
             <span>Block Reward: <strong style={{ color: '#34d399', fontFamily: 'var(--font-code)' }}>+5.00 ATH</strong></span>
           </div>
         </div>
@@ -230,18 +304,24 @@ export default function MineCoin() {
         )}
 
         <div style={{ marginTop: '2.2rem', textAlign: 'center' }}>
-          <button 
-            onClick={startMiningSimulation} 
-            disabled={mining}
-            className="btn-aether btn-cyan"
-            style={{ minWidth: '280px', padding: '1.15rem 3rem', fontSize: '1.15rem', borderRadius: '9999px' }}
+          <button
+            onClick={mining ? stopMining : startMiningSimulation}
+            className={`btn-aether ${mining ? 'btn-danger' : 'btn-crystal'}`}
+            style={{ minWidth: '260px', padding: '1.1rem 2.5rem', fontSize: '1.1rem', borderRadius: '9999px' }}
           >
             {mining ? (
-              <>Crunching Proof-of-Work...</>
+              <><Activity size={22} className="spin" /> Stop Mining</>
             ) : (
-              <><Pickaxe size={24} /> Start Mining</>
+              <><Pickaxe size={22} /> {blocksSolvedCount ? 'Mine Next Block' : 'Start Mining'}</>
             )}
           </button>
+          <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'center' }}>
+            <label className="switch" title="Automatically start the next block after each confirmation">
+              <input type="checkbox" checked={autoMine} onChange={(e) => setAutoMine(e.target.checked)} />
+              <span className="track" />
+              Auto-mine continuous blocks
+            </label>
+          </div>
         </div>
       </div>
 

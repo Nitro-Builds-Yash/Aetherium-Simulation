@@ -1,30 +1,51 @@
-import React from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { 
-  Cpu, 
-  Pickaxe, 
-  ShoppingBag, 
-  Send, 
-  History, 
-  Trophy, 
-  Layers, 
-  LogOut, 
+import {
+  Cpu,
+  Pickaxe,
+  ShoppingBag,
+  Send,
+  History,
+  Trophy,
+  Layers,
+  LogOut,
   LayoutDashboard,
-  CircleDot
+  Menu,
+  X,
+  TrendingUp,
+  TrendingDown
 } from 'lucide-react';
+import { formatATH } from '../utils/format';
+
+const LINKS = [
+  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+  { to: '/mine', icon: Pickaxe, label: 'Mining' },
+  { to: '/buy', icon: ShoppingBag, label: 'Buy' },
+  { to: '/transfer', icon: Send, label: 'Transfer' },
+  { to: '/stake', icon: Layers, label: 'Staking' },
+  { to: '/history', icon: History, label: 'Ledger' },
+  { to: '/leaderboard', icon: Trophy, label: 'Leaderboard' }
+];
 
 export default function Navbar() {
   const { user, logout, marketStats } = useAuth();
-  const location = useLocation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+
+  // Close the mobile drawer whenever the route changes.
+  useEffect(() => setOpen(false), [location.pathname]);
 
   const handleLogout = () => {
     logout();
     navigate('/login');
   };
 
-  const isActive = (path) => location.pathname === path ? 'active' : '';
+  const history = marketStats.history || [];
+  const open1h = history[0]?.price || marketStats.price;
+  const change = open1h ? ((marketStats.price - open1h) / open1h) * 100 : 0;
+  const up = change >= 0;
 
   return (
     <nav className="navbar">
@@ -40,86 +61,54 @@ export default function Navbar() {
 
       {user ? (
         <>
-          <div className="nav-menu">
-            <Link to="/dashboard" className={`nav-link ${isActive('/dashboard')}`}>
-              <LayoutDashboard size={16} /> Dashboard
-            </Link>
-            <Link to="/mine" className={`nav-link ${isActive('/mine')}`}>
-              <Pickaxe size={16} /> Mining
-            </Link>
-            <Link to="/buy" className={`nav-link ${isActive('/buy')}`}>
-              <ShoppingBag size={16} /> Buy
-            </Link>
-            <Link to="/transfer" className={`nav-link ${isActive('/transfer')}`}>
-              <Send size={16} /> Transfer
-            </Link>
-            <Link to="/stake" className={`nav-link ${isActive('/stake')}`}>
-              <Layers size={16} /> Staking
-            </Link>
-            <Link to="/history" className={`nav-link ${isActive('/history')}`}>
-              <History size={16} /> Ledger
-            </Link>
-            <Link to="/leaderboard" className={`nav-link ${isActive('/leaderboard')}`}>
-              <Trophy size={16} /> Leaderboard
-            </Link>
+          <div className={`nav-menu ${open ? 'open' : ''}`}>
+            {LINKS.map(({ to, icon: Icon, label }) => (
+              <NavLink key={to} to={to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                <Icon size={16} /> {label}
+              </NavLink>
+            ))}
+            <button onClick={handleLogout} className="nav-link nav-logout-mobile">
+              <LogOut size={16} /> Sign out
+            </button>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            {/* Live Ticker */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              background: 'rgba(13, 20, 41, 0.7)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '9999px',
-              padding: '0.4rem 0.95rem',
-              fontSize: '0.85rem'
-            }}>
-              <CircleDot size={10} color="#10b981" />
-              <span style={{ color: '#94a3b8' }}>ATH/USD</span>
-              <span style={{ fontFamily: 'var(--font-code)', fontWeight: 700, color: '#38bdf8' }}>
+          <div className="nav-right">
+            <div className="ticker" title="ATH/USD, change over the last hour">
+              <span className="live-dot" />
+              <span className="hide-sm ticker-label" style={{ color: '#94a3b8' }}>ATH</span>
+              <span className="mono" style={{ fontWeight: 700, color: '#e2e8f0' }}>
                 ${marketStats.price.toFixed(4)}
               </span>
-            </div>
-
-            {/* Balance Pill */}
-            <div style={{
-              background: 'linear-gradient(135deg, rgba(147, 51, 234, 0.25), rgba(6, 182, 212, 0.2))',
-              border: '1px solid rgba(168, 85, 247, 0.4)',
-              borderRadius: '9999px',
-              padding: '0.4rem 1.1rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.6rem'
-            }}>
-              <span style={{ fontSize: '0.8rem', color: '#c084fc', fontWeight: 600 }}>Balance:</span>
-              <span style={{ 
-                fontFamily: 'var(--font-code)', 
-                fontWeight: 800, 
-                color: '#34d399', 
-                fontSize: '0.96rem' 
-              }}>
-                {user.balance?.toLocaleString() || 0} ATH
+              <span className={`change ${up ? 'up' : 'down'}`}>
+                {up ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                {Math.abs(change).toFixed(2)}%
               </span>
             </div>
 
-            <button 
-              onClick={handleLogout} 
-              className="btn-aether btn-ghost" 
-              style={{ padding: '0.5rem 0.85rem', borderRadius: '9999px' }}
-              title="Sign Out"
-            >
+            <Link to="/dashboard" className="balance-pill hide-sm" title="Available balance">
+              <span className="mono">{formatATH(user.balance, 2)}</span> ATH
+            </Link>
+
+            <button onClick={handleLogout} className="btn-aether btn-ghost btn-icon hide-sm" title="Sign out" aria-label="Sign out">
               <LogOut size={16} />
+            </button>
+
+            <button
+              className="btn-aether btn-ghost btn-icon nav-toggle"
+              onClick={() => setOpen((o) => !o)}
+              aria-label={open ? 'Close menu' : 'Open menu'}
+              aria-expanded={open}
+            >
+              {open ? <X size={18} /> : <Menu size={18} />}
             </button>
           </div>
         </>
       ) : (
         <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <Link to="/login" className="btn-aether btn-ghost" style={{ padding: '0.6rem 1.3rem', borderRadius: '9999px' }}>
+          <Link to="/login" className="btn-aether btn-ghost btn-sm">
             Sign In
           </Link>
-          <Link to="/signup" className="btn-aether btn-crystal" style={{ padding: '0.6rem 1.5rem', borderRadius: '9999px' }}>
+          <Link to="/signup" className="btn-aether btn-crystal btn-sm">
             Get Started
           </Link>
         </div>
