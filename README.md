@@ -1,84 +1,35 @@
-<p align="center">
-  <img src="client/public/logo512.png" width="100" height="100" alt="Aetherium Logo" style="border-radius: 25px; box-shadow: 0 0 35px #a855f7;" />
-</p>
+# Aetherium
 
-<h1 align="center">AETHERIUM PROTOCOL ($ATH)</h1>
+[![CI](https://github.com/Nitro-Builds-Yash/Aetherium-Simulation/actions/workflows/ci.yml/badge.svg)](https://github.com/Nitro-Builds-Yash/Aetherium-Simulation/actions/workflows/ci.yml)
 
-<p align="center">
-  <b>Full-Stack Simulated Cryptocurrency Ecosystem & Proof-of-Work Mining Engine</b>
-</p>
+A simulated cryptocurrency (ATH) you can mine, buy, send and stake, built with React, Node, MongoDB and Socket.IO. Nothing here is real money; I built it to work through the parts of a crypto app that are easy to get wrong, such as proof-of-work verification, double-spend protection and real-time updates.
 
-<p align="center">
-  <a href="#"><img src="https://img.shields.io/badge/Network-Aether%20Testnet%20v2.4-9333ea?style=for-the-badge&logo=polygon&logoColor=white" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/Consensus-SHA--256%20PoW-06b6d4?style=for-the-badge&logo=bitcoin&logoColor=white" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/Yield-8.5%25%20APY%20Vault-10b981?style=for-the-badge&logo=ethereum&logoColor=white" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/Status-Active%20Testnet-f59e0b?style=for-the-badge" /></a>
-  <a href="../../actions/workflows/ci.yml"><img src="https://github.com/Nitro-Builds-Yash/Aetherium-Simulation/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-</p>
+## What it does
 
----
+- **Mining.** The server issues a block template; a Web Worker in the browser searches for a nonce with real SHA-256 and the server re-hashes to check it. Each challenge belongs to one user, expires after 5 minutes and can be redeemed once, and the reward (5 ATH) is set by the server.
+- **Live price.** A simulated price feed is pushed over WebSockets every few seconds and charted on the dashboard.
+- **Transfers.** Send ATH to a username or `0x` address. Balance updates are atomic, so concurrent requests can't double-spend, and the recipient gets a live notification.
+- **Staking.** Staked ATH earns 8.5% a year, accrued continuously.
+- **Ledger and leaderboard.** Every transaction gets a hash; the ledger can be filtered, searched and exported to CSV, and the leaderboard ranks holders by wallet plus staked balance.
 
-```
-  █████╗ ███████╗████████╗██╗  ██╗███████╗██████╗ ██╗██╗   ██╗███╗   ███╗
- ██╔══██╗██╔════╝╚══██╔══╝██║  ██║██╔════╝██╔══██╗██║██║   ██║████╗ ████║
- ███████║█████╗     ██║   ███████║█████╗  ██████╔╝██║██║   ██║██╔████╔██║
- ██╔══██║██╔══╝     ██║   ██╔══██║██╔══╝  ██╔══██╗██║██║   ██║██║╚██╔╝██║
- ██║  ██║███████╗   ██║   ██║  ██║███████╗██║  ██║██║╚██████╔╝██║ ╚═╝ ██║
- ╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝ ╚═════╝ ╚═╝     ╚═╝
-```
-
----
-
-## Overview
-
-**Aetherium ($ATH)** is a modern cryptocurrency simulation platform designed with a high-end Web3 interface, real-time hardware telemetry HUDs, live WebSocket price oracles, automated liquidity staking, and an auditable blockchain ledger.
-
----
-
-## Architectural Workflow
+New accounts start with 100 ATH.
 
 ```mermaid
 flowchart LR
-    A["User Registration\n(+100 ATH Bonus)"] --> B["PoW Mining Node\n(SHA-256 Engine)"]
-    B -->|"Earn +5 ATH"| C["Wallet Balance\n(Live USD Oracle)"]
-    C --> D["Staking Vault\n(8.5% APY Compounding)"]
-    C --> E["P2P Transfer\n(Sub-Second Execution)"]
-    C --> F["Leaderboard\n(Rankings & Analytics)"]
-    D -->|"Passive Emissions"| C
+    A["Sign up (+100 ATH)"] --> B["Mine (SHA-256 PoW)"]
+    B -->|"+5 ATH"| C["Wallet"]
+    C --> D["Stake (8.5% APY)"]
+    C --> E["Send to another user"]
+    C --> F["Leaderboard"]
+    D -->|"yield"| C
 ```
 
----
-
-## Core System Modules
-
-| Module | Architecture & Protocol | Interface & Graphics |
-| :--- | :--- | :--- |
-| **Proof-of-Work Mining Engine** | Server-issued block templates; a Web Worker searches nonces with real SHA-256 (Web Crypto) and the server re-hashes to verify the `0000*` difficulty. Fixed 5 ATH reward, replay-protected. | Telemetry HUD with measured hashrate, live hash stream, auto-mine, and a live feed of blocks mined across the network. |
-| **Real-Time Price Oracle** | WebSocket streaming engine broadcasting periodic market variations with supply/demand drift. | Chart.js glowing area chart with custom dark tooltips and volume trends. |
-| **Liquidity Staking Vault** | Yield accrues continuously at 8.5% APY and compounds into the position on every stake/unstake. | Interactive tab controls with a live, ticking accrued-yield counter. |
-| **P2P Transfer Network** | Race-safe atomic settlement with zero fees; recipients get an instant push notification over an authenticated socket. | Live recipient lookup, 25/50/MAX shortcuts, recent recipients and a review step before sending. |
-| **Audit Ledger** | Permanent transaction indexing linked by unique cryptographic transaction hashes. | Multi-tier filterable data table with status badges and timestamping. |
-| **Rankings Leaderboard** | Aggregation pipeline ranking users by total holdings (wallet + staked). | Ranking table with custom tier badges and wallet address masking. |
-
----
-
-## Visual Design System
-
-- **Glassmorphism:** Multi-layered frosted glass panels (`backdrop-filter: blur(28px)`) with subtle gradient borders.
-- **Color Palette:** Deep space backgrounds (`#030712`, `#080c1d`) with high-contrast `#a855f7` (Violet) and `#06b6d4` (Cyan) accents.
-- **Typography:** *Outfit* for clean UI readability and *JetBrains Mono* for cryptographic data and numbers.
-
----
-
-## Directory Structure
+## Project layout
 
 ```
 Aetherium-Simulation/
 ├── .github/workflows/ci.yml         # CI: server tests + MongoDB, audit, client build, Docker
 ├── docker-compose.yml               # One-command stack: MongoDB + API + web app
-├── docs/
-│   ├── AETHERIUM_PROJECT_AND_INTERVIEW_MANUAL.pdf   # Architecture & interview guide
-│   └── generate_pdf.py              # Regenerates the manual (reportlab)
 │
 ├── client/                          # React 18 + Vite frontend
 │   ├── Dockerfile / nginx.conf      # Production build served by nginx
@@ -113,40 +64,38 @@ Aetherium-Simulation/
     └── .env.example                 # Configuration template
 ```
 
----
+## Running it
 
-## Getting Started
+You need Node.js 20.19 or newer (22 recommended) and MongoDB, either local or Atlas.
 
-### Prerequisites
-- **Node.js** (v20.19 or higher; Node 22 recommended)
-- **MongoDB** (Local instance or MongoDB Atlas connection string)
-
-### Quick start with Docker
+### With Docker
 ```bash
 docker compose up --build
 ```
-*Starts MongoDB, the API on `http://localhost:5000` and the app on `http://localhost:3000`.*
+Starts MongoDB, the API on `http://localhost:5000` and the app on `http://localhost:3000`.
 
-### 1. Start Backend Server
+### Without Docker
+
+Server:
 ```bash
 cd server
 npm install
 cp .env.example .env   # then set JWT_SECRET to a long random string
 node server.js
 ```
-*Server starts on `http://localhost:5000` with WebSocket support enabled.*
+Server starts on `http://localhost:5000` with WebSocket support enabled.
 
-### 2. Start Frontend Application
+Client:
 ```bash
 cd ../client
 npm install
 npm start
 ```
-*Vite dev server launches on `http://localhost:3000` (instant start, hot reload).*
+Vite dev server launches on `http://localhost:3000` (instant start, hot reload).
 
-*Set `VITE_SERVER_URL` (e.g. in `client/.env`) if the backend is not on `http://localhost:5000`. `npm run build` outputs to `client/build/`, and `npm run lint` runs ESLint.*
+Set `VITE_SERVER_URL` (e.g. in `client/.env`) if the backend is not on `http://localhost:5000`. `npm run build` outputs to `client/build/`, and `npm run lint` runs ESLint.
 
-### Running Tests
+### Tests
 ```bash
 cd server
 npm test                                                            # unit tests
@@ -154,15 +103,7 @@ MONGO_TEST_URI=mongodb://127.0.0.1:27017/aetherium_test npm test    # + API inte
 ```
 The integration suite covers auth, mining (including cheating attempts), transfers (including a 10-request double-spend race), live socket notifications, buying, staking yield and the leaderboard. GitHub Actions runs everything on every push against a MongoDB service container, along with `npm audit`, the client build and the Docker images.
 
----
-
-## Documentation
-
-The [Architecture & Interview Manual](docs/AETHERIUM_PROJECT_AND_INTERVIEW_MANUAL.pdf) explains the design decisions (server-verified PoW, double-spend protection, real-time rooms) with code walkthroughs and interview Q&A. Regenerate it with `python docs/generate_pdf.py` (requires `pip install reportlab`).
-
----
-
-## API Reference
+## API
 
 All `/api/wallet/*` and `/api/transactions/*` routes require `Authorization: Bearer <JWT>` and act on the logged-in account only.
 
@@ -183,7 +124,7 @@ All `/api/wallet/*` and `/api/transactions/*` routes require `Authorization: Bea
 | GET | `/api/market/stats` | Current price and history (public) |
 | GET | `/api/health` | Server and database status (public) |
 
-### Real-Time Events (Socket.IO)
+### Socket.IO events
 | Event | Audience | Payload |
 | :--- | :--- | :--- |
 | `priceSnapshot` | on connect | `{ price, history }` (last hour) |
@@ -193,15 +134,15 @@ All `/api/wallet/*` and `/api/transactions/*` routes require `Authorization: Bea
 
 Pass the JWT as `io(url, { auth: { token } })` to join your private room.
 
-### Security Notes
+## Security
 - Balances only change through atomic, conditional MongoDB updates, so concurrent requests can't double-spend.
 - Mining rewards are fixed server-side, and each PoW challenge is bound to one user, expires after 5 minutes and can only be redeemed once.
 - Login returns the same error for unknown users and wrong passwords, and inputs are type-checked to block NoSQL operator injection.
 - Helmet security headers, a 10 kB JSON body limit, and rate limits (20 auth attempts per 15 min per IP, 300 API requests per minute).
-- Dependencies are kept current (Mongoose 9, React Router 7, Vite 8): `npm audit` reports **0 vulnerabilities** in both apps, and CI fails on any high-severity advisory.
+- Dependencies are kept current (Mongoose 9, React Router 7, Vite 8): `npm audit` reports 0 vulnerabilities in both apps, and CI fails on any high-severity advisory.
 
-### Supply-Chain Protection
-- **Install scripts are disabled** (`.npmrc` → `ignore-scripts=true`, `npm ci --ignore-scripts` in CI and Docker). Most npm malware, including the 2026 axios and ChainDrop attacks, runs through `postinstall` hooks; no dependency here needs them.
-- **Registry signatures are verified** on every CI run (`npm audit signatures`).
-- **GitHub Actions are pinned to commit SHAs** and the workflow token is read-only, so a hijacked action tag can't inject code or push to the repo.
+### Supply chain
+- Install scripts are disabled (`.npmrc` → `ignore-scripts=true`, `npm ci --ignore-scripts` in CI and Docker). Most npm malware, including the 2026 axios and ChainDrop attacks, runs through `postinstall` hooks; no dependency here needs them.
+- Registry signatures are verified on every CI run (`npm audit signatures`).
+- GitHub Actions are pinned to commit SHAs and the workflow token is read-only, so a hijacked action tag can't inject code or push to the repo.
 - Lockfiles are committed and installed with `npm ci`, so every machine gets exactly the reviewed versions.
