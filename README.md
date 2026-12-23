@@ -38,9 +38,6 @@ flowchart LR
 Aetherium-Simulation/
 ├── .github/workflows/ci.yml         # CI: server tests + MongoDB, audit, client build, Docker
 ├── docker-compose.yml               # One-command stack: MongoDB + API + web app
-├── docs/
-│   ├── AETHERIUM_PROJECT_AND_INTERVIEW_MANUAL.pdf   # Architecture & interview guide
-│   └── generate_pdf.py              # Regenerates the manual (reportlab)
 │
 ├── client/                          # React 18 + Vite frontend
 │   ├── Dockerfile / nginx.conf      # Production build served by nginx
@@ -115,12 +112,6 @@ npm test                                                            # unit tests
 MONGO_TEST_URI=mongodb://127.0.0.1:27017/aetherium_test npm test    # + API integration tests
 ```
 The integration suite covers auth, mining (including cheating attempts), transfers (including a 10-request double-spend race), live socket notifications, buying, staking yield and the leaderboard. GitHub Actions runs everything on every push against a MongoDB service container, along with `npm audit`, the client build and the Docker images.
-
----
-
-## Documentation
-
-The [Architecture & Interview Manual](docs/AETHERIUM_PROJECT_AND_INTERVIEW_MANUAL.pdf) explains the design decisions (server-verified PoW, double-spend protection, real-time rooms) with code walkthroughs and interview Q&A. Regenerate it with `python docs/generate_pdf.py` (requires `pip install reportlab`).
 
 ---
 
