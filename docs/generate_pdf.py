@@ -362,7 +362,7 @@ transactionSchema.index({ userId: 1, date: -1 });   // serves "my latest 50 tran
     story.append(PageBreak())
 
     # Section 4: Interview Q&A Section
-    story.append(Paragraph("4. Technical Interview Masterclass: Questions & Answers", h1_style))
+    story.append(Paragraph("4. Interview Questions & Answers", h1_style))
 
     qa_list = [
         (

@@ -1,7 +1,5 @@
-// Server-verified Proof-of-Work.
-// 1. Client asks for a challenge (random seed bound to the user, signed as a short-lived JWT).
-// 2. Client searches for a nonce such that SHA-256(seed + nonce) starts with N hex zeros.
-// 3. Server re-computes the hash, checks the difficulty and that the challenge was not reused.
+// Proof of work: the server hands out a signed, short-lived seed; the client finds a nonce
+// where sha256(seed + nonce) starts with N zeros; we re-hash it and reject reused seeds.
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET, MINING_DIFFICULTY, CHALLENGE_TTL_MS } = require('./config');

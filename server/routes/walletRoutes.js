@@ -58,7 +58,7 @@ function publicProfile(user) {
   };
 }
 
-// 1. Wallet profile & balance (for the logged-in user)
+// GET /profile
 router.get('/profile', async (req, res) => {
   try {
     const user = await User.findById(req.userId).select('-password');
@@ -69,12 +69,12 @@ router.get('/profile', async (req, res) => {
   }
 });
 
-// 2a. Mining: fetch a block template (challenge) to solve
+// GET /mine/challenge - a block template to solve
 router.get('/mine/challenge', (req, res) => {
   res.json({ ...issueChallenge(req.userId), reward: MINING_REWARD });
 });
 
-// 2b. Mining: submit a solved nonce. The server re-hashes it; the reward is fixed server-side.
+// POST /mine - the server re-hashes the nonce; the reward is fixed here, not by the client
 router.post('/mine', async (req, res) => {
   const { challenge, nonce } = req.body;
   const result = verifySolution(req.userId, challenge, Number(nonce));
@@ -120,7 +120,7 @@ router.post('/mine', async (req, res) => {
   }
 });
 
-// 3. Buy coins with simulated fiat, priced at the live oracle rate
+// POST /buy - priced at the live oracle rate
 router.post('/buy', async (req, res) => {
   const fiat = parseAmount(req.body.fiatAmount);
   if (!fiat) return res.status(400).json({ message: 'Invalid fiat amount' });
@@ -156,7 +156,7 @@ router.post('/buy', async (req, res) => {
   }
 });
 
-// 4. P2P transfer to a wallet address or username
+// POST /transfer
 router.post('/transfer', async (req, res) => {
   const transferAmount = parseAmount(req.body.amount);
   const recipientIdentifier = String(req.body.recipientIdentifier || '').trim();
@@ -207,7 +207,7 @@ router.post('/transfer', async (req, res) => {
   }
 });
 
-// 5. Staking vault. Pending yield (8.5% APY) is compounded into the position on every stake/unstake.
+// POST /stake - pending yield is rolled into the position on every stake/unstake
 router.post('/stake', async (req, res) => {
   const { action } = req.body;
   const amount = parseAmount(req.body.amount);
@@ -284,7 +284,7 @@ router.post('/stake', async (req, res) => {
   }
 });
 
-// 6. Resolve a transfer recipient so the UI can confirm who will receive the funds
+// GET /resolve - lets the transfer form show who will receive the funds
 router.get('/resolve', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.status(400).json({ message: 'Query is required' });
@@ -297,7 +297,7 @@ router.get('/resolve', async (req, res) => {
   }
 });
 
-// 7. Leaderboard - ranked by total holdings (wallet + staked), plus the caller's own rank
+// GET /leaderboard - top 10 by wallet + staked, plus the caller's rank
 const HOLDINGS = { $add: ['$balance', { $ifNull: ['$stakedAmount', 0] }] };
 
 router.get('/leaderboard', async (req, res) => {

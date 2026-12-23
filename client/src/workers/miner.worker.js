@@ -1,8 +1,5 @@
-// Proof-of-work search, run off the main thread so the UI never stutters.
-// In:  { seed, difficulty }
-// Out: { type: 'progress', nonce, hash, hashes, rate } roughly every 150 ms
-//      { type: 'found', nonce, hash, hashes, rate }
-//      { type: 'error', message }
+// Nonce search for the miner, off the main thread.
+// in: { seed, difficulty }  out: progress | found | error messages
 const encoder = new TextEncoder();
 const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 

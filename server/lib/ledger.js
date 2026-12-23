@@ -1,9 +1,6 @@
-// Atomic, drift-free balance arithmetic.
-//
-// MongoDB stores numbers as IEEE-754 doubles, so a plain $inc accumulates float error
-// (0.7 + 0.1 is stored as 0.7999999999999999). The UI shows "0.8", the user tries to
-// move 0.8, and a strict comparison rejects it. Every balance change therefore goes
-// through an update pipeline that adds AND rounds to 8 decimals in a single atomic step.
+// Balance updates go through an update pipeline that adds and rounds to 8 decimals in one
+// step. A plain $inc drifts (0.7 + 0.1 is stored as 0.7999999999999999), and then moving
+// the "0.8" the UI shows fails the balance check.
 const mongoose = require('mongoose');
 
 // Comparisons allow for drift already present in older documents.

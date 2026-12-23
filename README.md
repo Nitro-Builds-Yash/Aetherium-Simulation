@@ -1,76 +1,38 @@
-<p align="center">
-  <img src="client/public/logo512.png" width="100" height="100" alt="Aetherium Logo" style="border-radius: 25px; box-shadow: 0 0 35px #a855f7;" />
-</p>
+# Aetherium
 
-<h1 align="center">AETHERIUM PROTOCOL ($ATH)</h1>
+[![CI](https://github.com/Nitro-Builds-Yash/Aetherium-Simulation/actions/workflows/ci.yml/badge.svg)](https://github.com/Nitro-Builds-Yash/Aetherium-Simulation/actions/workflows/ci.yml)
 
-<p align="center">
-  <b>Full-Stack Simulated Cryptocurrency Ecosystem & Proof-of-Work Mining Engine</b>
-</p>
+A cryptocurrency simulation built with React, Node/Express, MongoDB and Socket.IO. You sign up with 100 ATH, mine more with proof of work, buy at a simulated market price, send coins to other users and stake them for interest.
 
-<p align="center">
-  <a href="#"><img src="https://img.shields.io/badge/Network-Aether%20Testnet%20v2.4-9333ea?style=for-the-badge&logo=polygon&logoColor=white" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/Consensus-SHA--256%20PoW-06b6d4?style=for-the-badge&logo=bitcoin&logoColor=white" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/Yield-8.5%25%20APY%20Vault-10b981?style=for-the-badge&logo=ethereum&logoColor=white" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/Status-Active%20Testnet-f59e0b?style=for-the-badge" /></a>
-  <a href="../../actions/workflows/ci.yml"><img src="https://github.com/Nitro-Builds-Yash/Aetherium-Simulation/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-</p>
+I built it to understand how the moving parts of a blockchain app fit together, so the parts that are usually faked here are real:
 
----
+- **Mining is actual SHA-256 proof of work.** The server hands out a signed, single-use seed, the browser searches for a nonce in a Web Worker, and the server re-hashes the result before paying out. The client can't choose its reward.
+- **Transfers can't double-spend.** The balance check and the debit happen in one atomic MongoDB update, and a test fires 10 parallel transfers at one wallet to prove it.
+- **Staking pays 8.5% APY.** Interest accrues by the second and is rolled into the position whenever you stake or unstake.
+- **Everything updates live.** Prices stream over WebSockets, every mined block shows up in a network feed, and the recipient of a transfer gets a notification immediately.
 
-```
-  █████╗ ███████╗████████╗██╗  ██╗███████╗██████╗ ██╗██╗   ██╗███╗   ███╗
- ██╔══██╗██╔════╝╚══██╔══╝██║  ██║██╔════╝██╔══██╗██║██║   ██║████╗ ████║
- ███████║█████╗     ██║   ███████║█████╗  ██████╔╝██║██║   ██║██╔████╔██║
- ██╔══██║██╔══╝     ██║   ██╔══██║██╔══╝  ██╔══██╗██║██║   ██║██║╚██╔╝██║
- ██║  ██║███████╗   ██║   ██║  ██║███████╗██║  ██║██║╚██████╔╝██║ ╚═╝ ██║
- ╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝ ╚═════╝ ╚═╝     ╚═╝
-```
-
----
-
-## Overview
-
-**Aetherium ($ATH)** is a modern cryptocurrency simulation platform designed with a high-end Web3 interface, real-time hardware telemetry HUDs, live WebSocket price oracles, automated liquidity staking, and an auditable blockchain ledger.
-
----
-
-## Architectural Workflow
+## How it fits together
 
 ```mermaid
 flowchart LR
-    A["User Registration\n(+100 ATH Bonus)"] --> B["PoW Mining Node\n(SHA-256 Engine)"]
-    B -->|"Earn +5 ATH"| C["Wallet Balance\n(Live USD Oracle)"]
-    C --> D["Staking Vault\n(8.5% APY Compounding)"]
-    C --> E["P2P Transfer\n(Sub-Second Execution)"]
-    C --> F["Leaderboard\n(Rankings & Analytics)"]
-    D -->|"Passive Emissions"| C
+    A[Sign up: 100 ATH] --> B[Mine: +5 ATH per block]
+    B --> C[Wallet]
+    C --> D[Staking vault: 8.5% APY]
+    C --> E[Transfer to other users]
+    C --> F[Leaderboard]
+    D --> C
 ```
 
----
+| Feature | How it works |
+| :--- | :--- |
+| Mining | Signed challenge from the server, nonce search in a Web Worker (Web Crypto SHA-256), server-side verification, replay protection |
+| Market price | Random-walk price oracle; the server keeps an hour of history and pushes new points over Socket.IO |
+| Transfers | Send by username or `0x` address; atomic debit, refund if the credit fails, live notification to the recipient |
+| Staking | Yield computed from elapsed time; optimistic concurrency so parallel requests can't lose money |
+| Ledger | Every event is stored with a transaction hash; filter, search and export to CSV |
+| Leaderboard | Aggregation pipeline over wallet + staked balances, including your own rank |
 
-## Core System Modules
-
-| Module | Architecture & Protocol | Interface & Graphics |
-| :--- | :--- | :--- |
-| **Proof-of-Work Mining Engine** | Server-issued block templates; a Web Worker searches nonces with real SHA-256 (Web Crypto) and the server re-hashes to verify the `0000*` difficulty. Fixed 5 ATH reward, replay-protected. | Telemetry HUD with measured hashrate, live hash stream, auto-mine, and a live feed of blocks mined across the network. |
-| **Real-Time Price Oracle** | WebSocket streaming engine broadcasting periodic market variations with supply/demand drift. | Chart.js glowing area chart with custom dark tooltips and volume trends. |
-| **Liquidity Staking Vault** | Yield accrues continuously at 8.5% APY and compounds into the position on every stake/unstake. | Interactive tab controls with a live, ticking accrued-yield counter. |
-| **P2P Transfer Network** | Race-safe atomic settlement with zero fees; recipients get an instant push notification over an authenticated socket. | Live recipient lookup, 25/50/MAX shortcuts, recent recipients and a review step before sending. |
-| **Audit Ledger** | Permanent transaction indexing linked by unique cryptographic transaction hashes. | Multi-tier filterable data table with status badges and timestamping. |
-| **Rankings Leaderboard** | Aggregation pipeline ranking users by total holdings (wallet + staked). | Ranking table with custom tier badges and wallet address masking. |
-
----
-
-## Visual Design System
-
-- **Glassmorphism:** Multi-layered frosted glass panels (`backdrop-filter: blur(28px)`) with subtle gradient borders.
-- **Color Palette:** Deep space backgrounds (`#030712`, `#080c1d`) with high-contrast `#a855f7` (Violet) and `#06b6d4` (Cyan) accents.
-- **Typography:** *Outfit* for clean UI readability and *JetBrains Mono* for cryptographic data and numbers.
-
----
-
-## Directory Structure
+## Project layout
 
 ```
 Aetherium-Simulation/
