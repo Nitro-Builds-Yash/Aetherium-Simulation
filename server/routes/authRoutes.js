@@ -31,7 +31,7 @@ router.post('/signup', async (req, res) => {
     const user = await User.create({ username, password: hashedPassword });
     const token = jwt.sign({ id: user._id }, JWT_SECRET, { expiresIn: '7d' });
 
-    res.json({
+    res.status(201).json({
       success: true,
       token,
       user: {

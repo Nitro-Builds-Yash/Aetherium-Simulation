@@ -12,6 +12,13 @@ const { MINING_REWARD, MAX_TX_AMOUNT, STAKING_APY } = require('../lib/config');
 // Every wallet operation acts on the account in the JWT - never on an id sent by the client.
 router.use(auth);
 
+// Push a Socket.IO event if the app has one attached (it doesn't in some tests).
+function emit(req, event, payload, room) {
+  const io = req.app.get('io');
+  if (!io) return;
+  (room ? io.to(room) : io).emit(event, payload);
+}
+
 function generateTxHash() {
   return '0x' + crypto.randomBytes(32).toString('hex');
 }
@@ -64,7 +71,7 @@ router.post('/mine', async (req, res) => {
     const user = await User.findByIdAndUpdate(
       req.userId,
       { $inc: { balance: MINING_REWARD } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!user) return res.status(404).json({ message: 'User not found' });
 
@@ -77,6 +84,16 @@ router.post('/mine', async (req, res) => {
       txHash,
       blockHeight,
       counterparty: `Proof of Work (Nonce: ${nonce})`
+    });
+
+    // Public network feed: everyone sees new blocks as they are confirmed
+    emit(req, 'network:block', {
+      blockHeight,
+      miner: user.username,
+      reward: MINING_REWARD,
+      txHash,
+      nonce: Number(nonce),
+      time: new Date().toISOString()
     });
 
     res.json({
@@ -103,7 +120,7 @@ router.post('/buy', async (req, res) => {
   if (coinAmount <= 0) return res.status(400).json({ message: 'Amount too small' });
 
   try {
-    const user = await User.findByIdAndUpdate(req.userId, { $inc: { balance: coinAmount } }, { new: true });
+    const user = await User.findByIdAndUpdate(req.userId, { $inc: { balance: coinAmount } }, { returnDocument: 'after' });
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     const txHash = generateTxHash();
@@ -149,7 +166,7 @@ router.post('/transfer', async (req, res) => {
     const sender = await User.findOneAndUpdate(
       { _id: req.userId, balance: { $gte: transferAmount } },
       { $inc: { balance: -transferAmount } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!sender) return res.status(400).json({ message: 'Insufficient funds for transfer' });
 
@@ -165,6 +182,14 @@ router.post('/transfer', async (req, res) => {
       { userId: sender._id, type: 'transfer_send', amount: transferAmount, counterparty: recipient.username, txHash },
       { userId: recipient._id, type: 'transfer_receive', amount: transferAmount, counterparty: sender.username, txHash }
     ]);
+
+    // Private notification to the recipient's open sessions
+    emit(
+      req,
+      'wallet:received',
+      { from: sender.username, amount: transferAmount, txHash, time: new Date().toISOString() },
+      `user:${recipient._id}`
+    );
 
     res.json({
       success: true,
@@ -213,7 +238,7 @@ router.post('/stake', async (req, res) => {
     const updated = await User.findOneAndUpdate(
       filter,
       { $inc: inc, $set: { lastStakedAt: new Date() } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!updated) return res.status(409).json({ message: 'Vault position changed, please try again' });
 

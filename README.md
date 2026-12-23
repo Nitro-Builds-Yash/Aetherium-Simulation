@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Nitro-Builds-Yash/Crypto-Currency-Simulation-main/main/client/public/logo512.png" width="100" height="100" alt="Aetherium Logo" style="border-radius: 25px; box-shadow: 0 0 35px #a855f7;" />
+  <img src="client/public/logo512.png" width="100" height="100" alt="Aetherium Logo" style="border-radius: 25px; box-shadow: 0 0 35px #a855f7;" />
 </p>
 
 <h1 align="center">AETHERIUM PROTOCOL ($ATH)</h1>
@@ -13,6 +13,7 @@
   <a href="#"><img src="https://img.shields.io/badge/Consensus-SHA--256%20PoW-06b6d4?style=for-the-badge&logo=bitcoin&logoColor=white" /></a>
   <a href="#"><img src="https://img.shields.io/badge/Yield-8.5%25%20APY%20Vault-10b981?style=for-the-badge&logo=ethereum&logoColor=white" /></a>
   <a href="#"><img src="https://img.shields.io/badge/Status-Active%20Testnet-f59e0b?style=for-the-badge" /></a>
+  <a href="../../actions/workflows/ci.yml"><img src="https://github.com/Nitro-Builds-Yash/Aetherium-Simulation/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
 </p>
 
 ---
@@ -52,10 +53,10 @@ flowchart LR
 
 | Module | Architecture & Protocol | Interface & Graphics |
 | :--- | :--- | :--- |
-| **Proof-of-Work Mining Engine** | Server-issued block templates; the browser searches nonces with real SHA-256 (Web Crypto) and the server re-hashes to verify the `0000*` difficulty. Fixed 5 ATH reward, replay-protected. | Hardware telemetry HUD showing the measured hashrate, core thermal tracking, and the live candidate hash stream. |
+| **Proof-of-Work Mining Engine** | Server-issued block templates; a Web Worker searches nonces with real SHA-256 (Web Crypto) and the server re-hashes to verify the `0000*` difficulty. Fixed 5 ATH reward, replay-protected. | Telemetry HUD with measured hashrate, live hash stream, auto-mine, and a live feed of blocks mined across the network. |
 | **Real-Time Price Oracle** | WebSocket streaming engine broadcasting periodic market variations with supply/demand drift. | Chart.js glowing area chart with custom dark tooltips and volume trends. |
 | **Liquidity Staking Vault** | Yield accrues continuously at 8.5% APY and compounds into the position on every stake/unstake. | Interactive tab controls with a live, ticking accrued-yield counter. |
-| **P2P Transfer Network** | Direct client-to-client transaction settlement with zero network fees. | Streamlined transfer modal supporting usernames and `0x...` hex wallet addresses. |
+| **P2P Transfer Network** | Race-safe atomic settlement with zero fees; recipients get an instant push notification over an authenticated socket. | Live recipient lookup, 25/50/MAX shortcuts, recent recipients and a review step before sending. |
 | **Audit Ledger** | Permanent transaction indexing linked by unique cryptographic transaction hashes. | Multi-tier filterable data table with status badges and timestamping. |
 | **Rankings Leaderboard** | Aggregation pipeline ranking users by total holdings (wallet + staked). | Ranking table with custom tier badges and wallet address masking. |
 
@@ -87,8 +88,10 @@ Aetherium-Simulation/
 │       │   ├── TransactionHistory.js # Auditable blockchain transaction ledger
 │       │   ├── Leaderboard.js       # Top holders ranking matrix
 │       │   └── Login.js / Signup.js # User authentication
+│       ├── workers/
+│       │   └── miner.worker.js      # SHA-256 nonce search off the main thread
 │       ├── context/
-│       │   └── AuthContext.js       # Authentication state & WebSocket listener
+│       │   └── AuthContext.js       # Auth state, market feed, live notifications
 │       ├── index.css                # CSS design system & animations
 │       ├── App.js                   # Routing & protected routes
 │       └── index.js                 # DOM entrypoint
@@ -98,7 +101,9 @@ Aetherium-Simulation/
     ├── routes/                      # REST endpoints for Auth, Wallet, and Ledger
     ├── middleware/                  # JWT authentication middleware
     ├── lib/                         # Config, price oracle, PoW verifier, staking math
-    ├── server.js                    # Express server & WebSocket price feed
+    ├── test/                        # node:test unit + API integration tests
+    ├── app.js                       # Express app, security middleware, Socket.IO
+    ├── server.js                    # Entry point: DB connection + market feed
     ├── package.json                 # Backend dependencies
     └── .env.example                 # Configuration template
 ```
@@ -108,8 +113,14 @@ Aetherium-Simulation/
 ## Getting Started
 
 ### Prerequisites
-- **Node.js** (v18.0.0 or higher)
+- **Node.js** (v20.19 or higher; Node 22 recommended)
 - **MongoDB** (Local instance or MongoDB Atlas connection string)
+
+### Quick start with Docker
+```bash
+docker compose up --build
+```
+*Starts MongoDB, the API on `http://localhost:5000` and the app on `http://localhost:3000`.*
 
 ### 1. Start Backend Server
 ```bash
@@ -130,6 +141,14 @@ npm start
 
 *Set `REACT_APP_SERVER_URL` if the backend is not on `http://localhost:5000`.*
 
+### Running Tests
+```bash
+cd server
+npm test                                                            # unit tests
+MONGO_TEST_URI=mongodb://127.0.0.1:27017/aetherium_test npm test    # + API integration tests
+```
+The integration suite covers auth, mining (including cheating attempts), transfers (including a 10-request double-spend race), live socket notifications, buying, staking yield and the leaderboard. GitHub Actions runs everything on every push against a MongoDB service container, along with `npm audit`, the client build and the Docker images.
+
 ---
 
 ## API Reference
@@ -146,14 +165,26 @@ All `/api/wallet/*` and `/api/transactions/*` routes require `Authorization: Bea
 | POST | `/api/wallet/buy` | `{ fiatAmount }`, priced at the live oracle rate |
 | POST | `/api/wallet/transfer` | `{ recipientIdentifier, amount }` (username or `0x` address) |
 | POST | `/api/wallet/stake` | `{ action: 'stake' \| 'unstake', amount }` |
-| GET | `/api/wallet/leaderboard` | Top 10 by total holdings |
+| GET | `/api/wallet/resolve?q=` | Look up a recipient by username or `0x` address |
+| GET | `/api/wallet/leaderboard` | Top 10 by total holdings, plus your own rank |
 | GET | `/api/transactions` | Your last 50 transactions |
 | GET | `/api/transactions/ledger/recent` | Global ledger feed |
 | GET | `/api/market/stats` | Current price and history (public) |
 | GET | `/api/health` | Server and database status (public) |
 
+### Real-Time Events (Socket.IO)
+| Event | Audience | Payload |
+| :--- | :--- | :--- |
+| `priceSnapshot` | on connect | `{ price, history }` (last hour) |
+| `priceUpdate` | everyone, every 8s | `{ price, point }` |
+| `network:block` | everyone | `{ blockHeight, miner, reward, txHash, nonce, time }` |
+| `wallet:received` | recipient only (JWT room) | `{ from, amount, txHash, time }` |
+
+Pass the JWT as `io(url, { auth: { token } })` to join your private room.
+
 ### Security Notes
 - Balances only change through atomic, conditional MongoDB updates, so concurrent requests can't double-spend.
 - Mining rewards are fixed server-side, and each PoW challenge is bound to one user, expires after 5 minutes and can only be redeemed once.
 - Login returns the same error for unknown users and wrong passwords, and inputs are type-checked to block NoSQL operator injection.
-
+- Helmet security headers, a 10 kB JSON body limit, and rate limits (20 auth attempts per 15 min per IP, 300 API requests per minute).
+- Dependencies are kept current (Mongoose 9, zero known production vulnerabilities), and CI fails on high-severity advisories.

@@ -14,7 +14,7 @@ const FILTERS = [
 ];
 
 export default function TransactionHistory() {
-  const { user } = useAuth();
+  const { user, walletVersion } = useAuth();
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
@@ -34,7 +34,7 @@ export default function TransactionHistory() {
 
   useEffect(() => {
     if (user?._id) fetchHistory();
-  }, [user?._id]);
+  }, [user?._id, walletVersion]);
 
   const filtered = useMemo(() => {
     const f = FILTERS.find((x) => x.key === filter);

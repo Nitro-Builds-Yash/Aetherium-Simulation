@@ -51,7 +51,7 @@ const QUICK_ACTIONS = [
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 export default function Dashboard() {
-  const { user, marketStats, refreshUserData } = useAuth();
+  const { user, marketStats, refreshUserData, walletVersion } = useAuth();
   const [copied, setCopied] = useState(false);
   const [recentTx, setRecentTx] = useState([]);
   const [txLoading, setTxLoading] = useState(true);
@@ -66,7 +66,7 @@ export default function Dashboard() {
       .then((res) => setRecentTx(res.data.slice(0, 6)))
       .catch((err) => console.warn('Could not load recent txs:', err.message))
       .finally(() => setTxLoading(false));
-  }, [user?._id]);
+  }, [user?._id, walletVersion]);
 
   // Re-render every second so accrued staking yield ticks up live.
   useEffect(() => {
