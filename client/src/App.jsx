@@ -1,18 +1,25 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Toaster } from 'react-hot-toast';
 
 import Navbar from './components/Navbar';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
-import Dashboard from './pages/Dashboard';
-import MineCoin from './pages/MineCoin';
-import BuyCoin from './pages/BuyCoin';
-import TransferCoin from './pages/TransferCoin';
-import StakingVault from './pages/StakingVault';
-import TransactionHistory from './pages/TransactionHistory';
-import Leaderboard from './pages/Leaderboard';
+// Pages are loaded on demand, so e.g. Chart.js is only downloaded when the dashboard opens
+const Login = lazy(() => import('./pages/Login'));
+const Signup = lazy(() => import('./pages/Signup'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const MineCoin = lazy(() => import('./pages/MineCoin'));
+const BuyCoin = lazy(() => import('./pages/BuyCoin'));
+const TransferCoin = lazy(() => import('./pages/TransferCoin'));
+const StakingVault = lazy(() => import('./pages/StakingVault'));
+const TransactionHistory = lazy(() => import('./pages/TransactionHistory'));
+const Leaderboard = lazy(() => import('./pages/Leaderboard'));
+
+const PageLoader = () => (
+  <div className="skeleton-list" aria-busy="true" aria-label="Loading page">
+    {Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton-row" />)}
+  </div>
+);
 
 // Protected Route Wrapper
 const ProtectedRoute = ({ children }) => {
@@ -44,6 +51,7 @@ function AppRoutes() {
     <div className="app-container">
       <Navbar />
       <main className="main-content">
+        <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
@@ -92,6 +100,7 @@ function AppRoutes() {
           } />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </main>
     </div>
   );

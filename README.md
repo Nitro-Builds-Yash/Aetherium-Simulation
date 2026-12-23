@@ -80,9 +80,10 @@ Aetherium-Simulation/
 │   ├── AETHERIUM_PROJECT_AND_INTERVIEW_MANUAL.pdf   # Architecture & interview guide
 │   └── generate_pdf.py              # Regenerates the manual (reportlab)
 │
-├── client/                          # React 18 frontend
+├── client/                          # React 18 + Vite frontend
 │   ├── Dockerfile / nginx.conf      # Production build served by nginx
-│   ├── public/                      # Static assets & HTML entry point
+│   ├── index.html / vite.config.js  # Vite entry point and config
+│   ├── public/                      # Static assets (icons, manifest)
 │   └── src/
 │       ├── pages/                   # One file per route
 │       │   ├── Dashboard.js         # Portfolio, live chart, quick actions
@@ -141,9 +142,9 @@ cd ../client
 npm install
 npm start
 ```
-*Client application launches on `http://localhost:3000`.*
+*Vite dev server launches on `http://localhost:3000` (instant start, hot reload).*
 
-*Set `REACT_APP_SERVER_URL` if the backend is not on `http://localhost:5000`.*
+*Set `VITE_SERVER_URL` (e.g. in `client/.env`) if the backend is not on `http://localhost:5000`. `npm run build` outputs to `client/build/`, and `npm run lint` runs ESLint.*
 
 ### Running Tests
 ```bash
@@ -197,4 +198,10 @@ Pass the JWT as `io(url, { auth: { token } })` to join your private room.
 - Mining rewards are fixed server-side, and each PoW challenge is bound to one user, expires after 5 minutes and can only be redeemed once.
 - Login returns the same error for unknown users and wrong passwords, and inputs are type-checked to block NoSQL operator injection.
 - Helmet security headers, a 10 kB JSON body limit, and rate limits (20 auth attempts per 15 min per IP, 300 API requests per minute).
-- Dependencies are kept current (Mongoose 9, zero known production vulnerabilities), and CI fails on high-severity advisories.
+- Dependencies are kept current (Mongoose 9, React Router 7, Vite 8): `npm audit` reports **0 vulnerabilities** in both apps, and CI fails on any high-severity advisory.
+
+### Supply-Chain Protection
+- **Install scripts are disabled** (`.npmrc` → `ignore-scripts=true`, `npm ci --ignore-scripts` in CI and Docker). Most npm malware, including the 2026 axios and ChainDrop attacks, runs through `postinstall` hooks; no dependency here needs them.
+- **Registry signatures are verified** on every CI run (`npm audit signatures`).
+- **GitHub Actions are pinned to commit SHAs** and the workflow token is read-only, so a hijacked action tag can't inject code or push to the repo.
+- Lockfiles are committed and installed with `npm ci`, so every machine gets exactly the reviewed versions.

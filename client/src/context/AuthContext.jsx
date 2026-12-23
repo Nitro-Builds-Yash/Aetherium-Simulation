@@ -5,7 +5,9 @@ import { io } from 'socket.io-client';
 
 const AuthContext = createContext();
 
-const SERVER_URL = process.env.REACT_APP_SERVER_URL || 'http://localhost:5000';
+// Set VITE_SERVER_URL (or the older REACT_APP_SERVER_URL) at build time
+const SERVER_URL =
+  import.meta.env.VITE_SERVER_URL || import.meta.env.REACT_APP_SERVER_URL || 'http://localhost:5000';
 export const API_URL = `${SERVER_URL}/api`;
 // The socket sends the current JWT on every (re)connect, so the server can put this
 // client in its private room for wallet notifications. Anonymous sockets still get prices.

@@ -71,7 +71,7 @@ export default function MineCoin() {
   const searchNonce = (seed, difficulty) =>
     new Promise((resolve, reject) => {
       killWorker();
-      const worker = new Worker(new URL('../workers/miner.worker.js', import.meta.url));
+      const worker = new Worker(new URL('../workers/miner.worker.js', import.meta.url), { type: 'module' });
       workerRef.current = worker;
       worker.onmessage = ({ data }) => {
         if (data.type === 'error') {

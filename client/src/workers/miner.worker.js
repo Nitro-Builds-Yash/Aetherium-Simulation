@@ -1,4 +1,3 @@
-/* eslint-disable no-restricted-globals */
 // Proof-of-work search, run off the main thread so the UI never stutters.
 // In:  { seed, difficulty }
 // Out: { type: 'progress', nonce, hash, hashes, rate } roughly every 150 ms

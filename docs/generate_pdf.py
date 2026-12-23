@@ -197,7 +197,7 @@ def build_pdf(filename):
     ))
     story.append(Paragraph(
         "<b>Stack at a glance:</b><br/>"
-        "• <b>Frontend:</b> React 18 SPA, React Router v6, Context API, Chart.js, Web Workers + Web Crypto API, responsive design.<br/>"
+        "• <b>Frontend:</b> React 18 SPA built with Vite, React Router 7, Context API, Chart.js, Web Workers + Web Crypto API, responsive design.<br/>"
         "• <b>Backend:</b> Node.js 22, Express, Socket.IO (JWT-authenticated rooms), Helmet, express-rate-limit.<br/>"
         "• <b>Database:</b> MongoDB with Mongoose 9: atomic conditional updates, aggregation pipelines, compound indexes.<br/>"
         "• <b>Security:</b> JWT auth on every wallet route, bcrypt hashing, signed single-use PoW challenges, input validation.<br/>"
@@ -207,7 +207,7 @@ def build_pdf(filename):
     story.append(Spacer(1, 8))
     story.append(grid_table([
         ["<b>Component</b>", "<b>Technology</b>", "<b>Responsibility</b>"],
-        ["Client", "React 18, Axios, Chart.js", "Dashboard, mining terminal, trading, transfers, staking, ledger, leaderboard"],
+        ["Client", "React 18, Vite, Axios, Chart.js", "Dashboard, mining terminal, trading, transfers, staking, ledger, leaderboard"],
         ["Mining worker", "Web Worker + crypto.subtle", "Searches nonces off the main thread so the UI never freezes"],
         ["Real-time", "Socket.IO", "Price ticks, public block feed, private per-user wallet notifications"],
         ["API", "Express, JWT, Helmet, rate limits", "Auth, wallet operations, recipient lookup, ledger and leaderboard queries"],
