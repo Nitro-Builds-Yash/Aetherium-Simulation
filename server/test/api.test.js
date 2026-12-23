@@ -227,6 +227,61 @@ describe('API', { skip }, () => {
     });
   });
 
+  // Regression tests for bugs found by end-to-end verification
+  describe('regressions', () => {
+    test('simultaneous signups with the same name: one succeeds, the rest get 400 (not 500)', async () => {
+      const results = await Promise.all(
+        [1, 2, 3].map(() => request(app).post('/api/auth/signup').send({ username: 'twin', password: 'secret123' }))
+      );
+      assert.deepEqual(results.map((r) => r.status).sort(), [201, 400, 400]);
+    });
+
+    test('no float drift: stake 0.7 + 0.1, then unstake exactly 0.8', async () => {
+      const { token } = await signup('floaty');
+      await as(token).post('/api/wallet/stake', { action: 'stake', amount: 0.7 });
+      await as(token).post('/api/wallet/stake', { action: 'stake', amount: 0.1 });
+      const raw = await User.findOne({ username: 'floaty' }).lean();
+      assert.equal(raw.stakedAmount, 0.8); // plain $inc would store 0.7999999999999999
+      const res = await as(token).post('/api/wallet/stake', { action: 'unstake', amount: 0.8 });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal(res.body.balance, 100);
+    });
+
+    test('balances stay exact after many fractional transfers', async () => {
+      const { token } = await signup('penny');
+      await signup('jar');
+      for (let i = 0; i < 10; i++) await as(token).post('/api/wallet/transfer', { recipientIdentifier: 'jar', amount: 0.1 });
+      const raw = await User.findOne({ username: 'penny' }).lean();
+      assert.equal(raw.balance, 99); // not 98.99999999999999
+      const all = await as(token).post('/api/wallet/transfer', { recipientIdentifier: 'jar', amount: 99 });
+      assert.equal(all.status, 200);
+    });
+
+    test('blocks mined at the same moment get unique heights', async () => {
+      const miners = await Promise.all(['digger1', 'digger2', 'digger3'].map((u) => signup(u)));
+      const solved = await Promise.all(
+        miners.map(async ({ token }) => {
+          const ch = (await as(token).get('/api/wallet/mine/challenge')).body;
+          let nonce = 0;
+          while (!sha256(ch.seed + nonce).startsWith('0'.repeat(ch.difficulty))) nonce++;
+          return { token, challenge: ch.challenge, nonce };
+        })
+      );
+      const res = await Promise.all(solved.map((s) => as(s.token).post('/api/wallet/mine', s)));
+      const heights = res.map((r) => r.body.blockHeight);
+      assert.equal(new Set(heights).size, heights.length, `duplicate heights: ${heights}`);
+    });
+
+    test('wallet addresses match regardless of letter case', async () => {
+      const a = await signup('caseA');
+      const b = await signup('caseB');
+      const addr = (await as(b.token).get('/api/wallet/profile')).body.walletAddress;
+      const upper = '0x' + addr.slice(2).toUpperCase();
+      assert.equal((await as(a.token).get(`/api/wallet/resolve?q=${upper}`)).body.username, 'caseB');
+      assert.equal((await as(a.token).post('/api/wallet/transfer', { recipientIdentifier: upper, amount: 1 })).status, 200);
+    });
+  });
+
   test('unknown endpoints and malformed JSON return JSON errors', async () => {
     assert.equal((await request(app).get('/api/nope')).status, 404);
     const bad = await request(app).post('/api/auth/login').set('Content-Type', 'application/json').send('{"username":');

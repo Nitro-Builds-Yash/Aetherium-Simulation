@@ -93,7 +93,7 @@ export default function StakingVault() {
             {fmt(staked)} <span style={{ fontSize: '1.2rem', color: '#c084fc' }}>ATH</span>
           </div>
           <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: '0.4rem' }}>
-            Accrued yield: <strong style={{ color: '#34d399', fontFamily: 'var(--font-code)' }}>+{pendingYield.toFixed(6)} ATH</strong>
+            Accrued yield: <strong style={{ color: '#34d399', fontFamily: 'var(--font-code)' }}>+{pendingYield.toFixed(8)} ATH</strong>
           </div>
         </div>
 
@@ -178,7 +178,7 @@ export default function StakingVault() {
                 onClick={() => setAmount(String(tab === 'stake' ? user?.balance || 0 : Math.floor(unstakeable * 1e6) / 1e6))}
                 style={{ background: 'none', border: 'none', color: '#c084fc', fontSize: '0.85rem', cursor: 'pointer', fontWeight: 800 }}
               >
-                Available: {tab === 'stake' ? `${user?.balance || 0} ATH` : `${fmt(unstakeable)} ATH`}
+                Available: {tab === 'stake' ? `${fmt(user?.balance || 0)} ATH` : `${fmt(unstakeable)} ATH`}
               </button>
             </div>
             <div style={{ position: 'relative' }}>
@@ -186,7 +186,8 @@ export default function StakingVault() {
                 type="number" 
                 className="form-input" 
                 placeholder="0.00"
-                min="1"
+                min="0"
+                step="any"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 required

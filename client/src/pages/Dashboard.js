@@ -226,7 +226,7 @@ export default function Dashboard() {
             {formatATH(staked)} <span className="unit">ATH</span>
           </div>
           <div className="stat-foot">
-            Accruing <span className="mono" style={{ color: '#34d399', fontWeight: 700 }}>+{accrued.toFixed(6)}</span> at{' '}
+            Accruing <span className="mono" style={{ color: '#34d399', fontWeight: 700 }}>+{accrued.toFixed(8)}</span> at{' '}
             {(apy * 100).toFixed(1)}% APY
           </div>
         </div>

@@ -7,6 +7,7 @@ const Transaction = require('../models/Transaction');
 const market = require('../lib/market');
 const { issueChallenge, verifySolution } = require('../lib/pow');
 const { pendingYield, roundAmount } = require('../lib/staking');
+const { EPSILON, PIPELINE, addTo, credit, debitIfFunded, nextSequence } = require('../lib/ledger');
 const { MINING_REWARD, MAX_TX_AMOUNT, STAKING_APY } = require('../lib/config');
 
 // Every wallet operation acts on the account in the JWT - never on an id sent by the client.
@@ -17,6 +18,18 @@ function emit(req, event, payload, room) {
   const io = req.app.get('io');
   if (!io) return;
   (room ? io.to(room) : io).emit(event, payload);
+}
+
+// Find a user by username or 0x address. Hex addresses are matched case-insensitively
+// (accounts created by the first version of the app have UPPERCASE addresses).
+function findByIdentifier(identifier) {
+  const q = String(identifier || '').trim();
+  const or = [{ username: q }, { walletAddress: q }];
+  if (/^0x[0-9a-fA-F]+$/.test(q)) {
+    const hex = q.slice(2);
+    or.push({ walletAddress: '0x' + hex.toLowerCase() }, { walletAddress: '0x' + hex.toUpperCase() });
+  }
+  return User.findOne({ $or: or });
 }
 
 function generateTxHash() {
@@ -68,14 +81,11 @@ router.post('/mine', async (req, res) => {
   if (!result.ok) return res.status(400).json({ message: result.error });
 
   try {
-    const user = await User.findByIdAndUpdate(
-      req.userId,
-      { $inc: { balance: MINING_REWARD } },
-      { returnDocument: 'after' }
-    );
+    const user = await credit(User, req.userId, MINING_REWARD);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
-    const blockHeight = (await Transaction.countDocuments({ type: 'mine' })) + 1;
+    // Atomic counter: concurrent blocks never share a height
+    const blockHeight = await nextSequence('blockHeight', () => Transaction.countDocuments({ type: 'mine' }));
     const txHash = '0x' + result.hash;
     await Transaction.create({
       userId: user._id,
@@ -120,7 +130,7 @@ router.post('/buy', async (req, res) => {
   if (coinAmount <= 0) return res.status(400).json({ message: 'Amount too small' });
 
   try {
-    const user = await User.findByIdAndUpdate(req.userId, { $inc: { balance: coinAmount } }, { returnDocument: 'after' });
+    const user = await credit(User, req.userId, coinAmount);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     const txHash = generateTxHash();
@@ -154,26 +164,20 @@ router.post('/transfer', async (req, res) => {
   if (!recipientIdentifier) return res.status(400).json({ message: 'Recipient is required' });
 
   try {
-    const recipient = await User.findOne({
-      $or: [{ walletAddress: recipientIdentifier }, { username: recipientIdentifier }]
-    });
+    const recipient = await findByIdentifier(recipientIdentifier);
     if (!recipient) return res.status(404).json({ message: 'Recipient wallet/username not found' });
     if (recipient._id.toString() === String(req.userId)) {
       return res.status(400).json({ message: 'Cannot transfer funds to yourself' });
     }
 
     // Atomic debit: only succeeds if the balance still covers the amount (prevents double-spend races).
-    const sender = await User.findOneAndUpdate(
-      { _id: req.userId, balance: { $gte: transferAmount } },
-      { $inc: { balance: -transferAmount } },
-      { returnDocument: 'after' }
-    );
+    const sender = await debitIfFunded(User, req.userId, transferAmount);
     if (!sender) return res.status(400).json({ message: 'Insufficient funds for transfer' });
 
-    const credited = await User.findByIdAndUpdate(recipient._id, { $inc: { balance: transferAmount } });
+    const credited = await credit(User, recipient._id, transferAmount);
     if (!credited) {
       // Recipient vanished between lookup and credit - refund the sender.
-      await User.findByIdAndUpdate(sender._id, { $inc: { balance: transferAmount } });
+      await credit(User, sender._id, transferAmount);
       return res.status(409).json({ message: 'Recipient no longer exists; transfer reverted' });
     }
 
@@ -218,27 +222,29 @@ router.post('/stake', async (req, res) => {
 
     const earned = pendingYield(user);
     const staked = user.stakedAmount || 0;
+    const available = roundAmount(staked + earned); // what the UI shows as unstakeable
 
-    if (action === 'stake' && user.balance < amount) {
+    if (action === 'stake' && user.balance < amount - EPSILON) {
       return res.status(400).json({ message: 'Insufficient balance to stake' });
     }
-    if (action === 'unstake' && staked + earned < amount) {
+    if (action === 'unstake' && available < amount - EPSILON) {
       return res.status(400).json({ message: 'Cannot unstake more than currently staked' });
     }
 
-    const inc =
-      action === 'stake'
-        ? { balance: -amount, stakedAmount: roundAmount(amount + earned) }
-        : { balance: amount, stakedAmount: roundAmount(earned - amount) };
+    // New position = principal + accrued yield +/- amount, rounded and never below zero
+    const newStaked = Math.max(0, roundAmount(action === 'stake' ? available + amount : available - amount));
 
     // Optimistic concurrency: only apply if nothing changed since we read the position.
     const filter = { _id: user._id, stakedAmount: user.stakedAmount, lastStakedAt: user.lastStakedAt ?? null };
-    if (action === 'stake') filter.balance = { $gte: amount };
+    if (action === 'stake') filter.balance = { $gte: amount - EPSILON };
 
     const updated = await User.findOneAndUpdate(
       filter,
-      { $inc: inc, $set: { lastStakedAt: new Date() } },
-      { returnDocument: 'after' }
+      addTo(
+        { balance: action === 'stake' ? -amount : amount },
+        { stakedAmount: { $literal: newStaked }, lastStakedAt: '$$NOW' }
+      ),
+      { ...PIPELINE, returnDocument: 'after' }
     );
     if (!updated) return res.status(409).json({ message: 'Vault position changed, please try again' });
 
@@ -283,7 +289,7 @@ router.get('/resolve', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.status(400).json({ message: 'Query is required' });
   try {
-    const user = await User.findOne({ $or: [{ walletAddress: q }, { username: q }] }).select('username walletAddress');
+    const user = await findByIdentifier(q);
     if (!user) return res.status(404).json({ message: 'No wallet found for that username or address' });
     res.json({ username: user.username, walletAddress: user.walletAddress, isSelf: String(user._id) === String(req.userId) });
   } catch (err) {

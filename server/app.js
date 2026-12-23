@@ -9,7 +9,7 @@ const { rateLimit } = require('express-rate-limit');
 const jwt = require('jsonwebtoken');
 const { Server } = require('socket.io');
 
-const { CLIENT_ORIGIN, JWT_SECRET } = require('./lib/config');
+const { CLIENT_ORIGIN, JWT_SECRET, TRUST_PROXY } = require('./lib/config');
 const market = require('./lib/market');
 const authRoutes = require('./routes/authRoutes');
 const walletRoutes = require('./routes/walletRoutes');
@@ -33,7 +33,9 @@ function createApp() {
   const server = http.createServer(app);
   const io = new Server(server, { cors: { origin: CLIENT_ORIGIN, methods: ['GET', 'POST'] } });
 
-  app.set('trust proxy', 1); // correct client IPs behind Render/Heroku-style proxies
+  // Only trust X-Forwarded-For when actually behind a proxy (e.g. TRUST_PROXY=1 on Render);
+  // trusting it otherwise lets any client fake its IP and dodge the rate limits.
+  app.set('trust proxy', TRUST_PROXY);
   app.set('io', io); // routes emit real-time events through this
   app.use(helmet());
   app.use(cors({ origin: CLIENT_ORIGIN }));

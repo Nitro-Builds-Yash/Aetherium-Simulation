@@ -14,6 +14,8 @@ module.exports = {
   PORT: process.env.PORT || 5000,
   MONGO_URI: process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/crypto_simulation',
   CLIENT_ORIGIN: process.env.CLIENT_ORIGIN || '*',
+  // Number of reverse proxies in front of the app (0 = none). Render/Heroku/nginx: 1
+  TRUST_PROXY: Number(process.env.TRUST_PROXY || 0),
 
   // Economy parameters
   MINING_REWARD: 5,

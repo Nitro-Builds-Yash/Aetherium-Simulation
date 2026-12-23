@@ -81,7 +81,7 @@ export default function Navbar() {
               </span>
               <span className={`change ${up ? 'up' : 'down'}`}>
                 {up ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                {Math.abs(change).toFixed(2)}%
+                {up ? '+' : ''}{change.toFixed(2)}%
               </span>
             </div>
 

@@ -10,7 +10,8 @@ export default function BuyCoin() {
   const [loading, setLoading] = useState(false);
 
   const tokenPrice = marketStats?.price || 1.25;
-  const tokensToReceive = fiatAmount ? (parseFloat(fiatAmount) / tokenPrice).toFixed(2) : '0.00';
+  // Rounded DOWN to 2 decimals, exactly like the server, so the preview never over-promises
+  const tokensToReceive = fiatAmount ? (Math.floor((parseFloat(fiatAmount) / tokenPrice) * 100) / 100).toFixed(2) : '0.00';
 
   const handleBuy = async (e) => {
     e.preventDefault();
@@ -81,7 +82,8 @@ export default function BuyCoin() {
               type="number" 
               className="form-input" 
               style={{ paddingLeft: '2.6rem', fontSize: '1.25rem', fontWeight: 800 }}
-              min="10" 
+              min="1"
+              step="any"
               max="50000"
               value={fiatAmount}
               onChange={(e) => setFiatAmount(e.target.value)}

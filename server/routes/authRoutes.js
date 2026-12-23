@@ -7,6 +7,9 @@ const router = express.Router();
 const { JWT_SECRET } = require('../lib/config');
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
+// Compared against when the username doesn't exist, so login takes the same time either way
+// (otherwise response timing would reveal which usernames are registered).
+const DUMMY_HASH = bcrypt.hashSync('timing-equaliser', 10);
 
 // Signup Route
 router.post('/signup', async (req, res) => {
@@ -43,6 +46,8 @@ router.post('/signup', async (req, res) => {
       }
     });
   } catch (err) {
+    // Two signups racing for the same name: the unique index rejects the second one
+    if (err.code === 11000) return res.status(400).json({ message: 'User already exists' });
     console.error('Signup error:', err);
     res.status(500).json({ message: 'Signup failed due to server error' });
   }
@@ -61,8 +66,8 @@ router.post('/login', async (req, res) => {
 
     const user = await User.findOne({ username });
     // Same response for unknown user and wrong password, so usernames can't be probed.
-    const isMatch = user ? await bcrypt.compare(password, user.password) : false;
-    if (!isMatch) {
+    const isMatch = await bcrypt.compare(password, user ? user.password : DUMMY_HASH);
+    if (!user || !isMatch) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
