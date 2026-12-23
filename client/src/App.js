@@ -4,15 +4,15 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { Toaster } from 'react-hot-toast';
 
 import Navbar from './components/Navbar';
-import Login from './components/Login';
-import Signup from './components/Signup';
-import Dashboard from './components/Dashboard';
-import MineCoin from './components/MineCoin';
-import BuyCoin from './components/BuyCoin';
-import TransferCoin from './components/TransferCoin';
-import StakingVault from './components/StakingVault';
-import TransactionHistory from './components/TransactionHistory';
-import Leaderboard from './components/Leaderboard';
+import Login from './pages/Login';
+import Signup from './pages/Signup';
+import Dashboard from './pages/Dashboard';
+import MineCoin from './pages/MineCoin';
+import BuyCoin from './pages/BuyCoin';
+import TransferCoin from './pages/TransferCoin';
+import StakingVault from './pages/StakingVault';
+import TransactionHistory from './pages/TransactionHistory';
+import Leaderboard from './pages/Leaderboard';
 
 // Protected Route Wrapper
 const ProtectedRoute = ({ children }) => {

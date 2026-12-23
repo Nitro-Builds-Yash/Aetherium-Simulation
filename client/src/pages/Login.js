@@ -4,7 +4,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth, API_URL } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import { ArrowRight, Cpu, Loader2 } from 'lucide-react';
-import PasswordInput from './PasswordInput';
+import PasswordInput from '../components/PasswordInput';
 
 export default function Login() {
   const [username, setUsername] = useState('');

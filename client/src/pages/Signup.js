@@ -4,7 +4,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth, API_URL } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import { UserPlus, ArrowRight, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
-import PasswordInput from './PasswordInput';
+import PasswordInput from '../components/PasswordInput';
 
 // Mirrors the server's validation rules so problems show before submitting.
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;

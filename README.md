@@ -74,37 +74,41 @@ flowchart LR
 
 ```
 Aetherium-Simulation/
+├── .github/workflows/ci.yml         # CI: server tests + MongoDB, audit, client build, Docker
+├── docker-compose.yml               # One-command stack: MongoDB + API + web app
+├── docs/
+│   ├── AETHERIUM_PROJECT_AND_INTERVIEW_MANUAL.pdf   # Architecture & interview guide
+│   └── generate_pdf.py              # Regenerates the manual (reportlab)
 │
-├── client/                          # React 18 Web3 Frontend
-│   ├── public/                      # Static assets & html entrypoint
+├── client/                          # React 18 frontend
+│   ├── Dockerfile / nginx.conf      # Production build served by nginx
+│   ├── public/                      # Static assets & HTML entry point
 │   └── src/
-│       ├── components/
-│       │   ├── Navbar.js            # Header navigation & live price ticker
-│       │   ├── Dashboard.js         # Central hub & live market chart
-│       │   ├── MineCoin.js          # Interactive PoW node & telemetry HUD
-│       │   ├── BuyCoin.js           # Instant fiat-to-token gateway
-│       │   ├── TransferCoin.js      # Zero-fee P2P wallet transfers
-│       │   ├── StakingVault.js      # 8.5% APY liquidity vault
-│       │   ├── TransactionHistory.js # Auditable blockchain transaction ledger
-│       │   ├── Leaderboard.js       # Top holders ranking matrix
-│       │   └── Login.js / Signup.js # User authentication
-│       ├── workers/
-│       │   └── miner.worker.js      # SHA-256 nonce search off the main thread
-│       ├── context/
-│       │   └── AuthContext.js       # Auth state, market feed, live notifications
-│       ├── index.css                # CSS design system & animations
-│       ├── App.js                   # Routing & protected routes
-│       └── index.js                 # DOM entrypoint
+│       ├── pages/                   # One file per route
+│       │   ├── Dashboard.js         # Portfolio, live chart, quick actions
+│       │   ├── MineCoin.js          # PoW mining terminal + network block feed
+│       │   ├── BuyCoin.js           # Fiat-to-token gateway
+│       │   ├── TransferCoin.js      # P2P transfers with review step
+│       │   ├── StakingVault.js      # 8.5% APY vault
+│       │   ├── TransactionHistory.js # Ledger: filters, search, CSV export
+│       │   ├── Leaderboard.js       # Top holders + your rank
+│       │   └── Login.js / Signup.js # Authentication
+│       ├── components/              # Shared UI: Navbar, TxTable, PasswordInput
+│       ├── context/AuthContext.js   # Auth state, market feed, live notifications
+│       ├── workers/miner.worker.js  # SHA-256 nonce search off the main thread
+│       ├── utils/format.js          # Number, time and transaction formatting
+│       ├── App.js                   # Routes & route guards
+│       └── index.css                # Design system & responsive styles
 │
-└── server/                          # Node.js + Express + Socket.io Backend
-    ├── models/                      # User & Transaction Mongoose schemas
-    ├── routes/                      # REST endpoints for Auth, Wallet, and Ledger
-    ├── middleware/                  # JWT authentication middleware
-    ├── lib/                         # Config, price oracle, PoW verifier, staking math
-    ├── test/                        # node:test unit + API integration tests
-    ├── app.js                       # Express app, security middleware, Socket.IO
+└── server/                          # Node.js + Express + Socket.IO API
+    ├── Dockerfile
+    ├── app.js                       # Express app, security middleware, sockets
     ├── server.js                    # Entry point: DB connection + market feed
-    ├── package.json                 # Backend dependencies
+    ├── lib/                         # Config, price oracle, PoW verifier, staking math
+    ├── middleware/auth.js           # JWT authentication
+    ├── models/                      # User & Transaction schemas
+    ├── routes/                      # Auth, wallet and transaction endpoints
+    ├── test/                        # Unit + API integration tests
     └── .env.example                 # Configuration template
 ```
 
@@ -148,6 +152,12 @@ npm test                                                            # unit tests
 MONGO_TEST_URI=mongodb://127.0.0.1:27017/aetherium_test npm test    # + API integration tests
 ```
 The integration suite covers auth, mining (including cheating attempts), transfers (including a 10-request double-spend race), live socket notifications, buying, staking yield and the leaderboard. GitHub Actions runs everything on every push against a MongoDB service container, along with `npm audit`, the client build and the Docker images.
+
+---
+
+## Documentation
+
+The [Architecture & Interview Manual](docs/AETHERIUM_PROJECT_AND_INTERVIEW_MANUAL.pdf) explains the design decisions (server-verified PoW, double-spend protection, real-time rooms) with code walkthroughs and interview Q&A. Regenerate it with `python docs/generate_pdf.py` (requires `pip install reportlab`).
 
 ---
 

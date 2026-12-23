@@ -28,7 +28,7 @@ import {
   Filler
 } from 'chart.js';
 import { useAuth, API_URL } from '../context/AuthContext';
-import TxTable from './TxTable';
+import TxTable from '../components/TxTable';
 import { formatATH, formatUSD, shortAddress } from '../utils/format';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Filler);

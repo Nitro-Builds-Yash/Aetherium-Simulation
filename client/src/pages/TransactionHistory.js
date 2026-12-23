@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { useAuth, API_URL } from '../context/AuthContext';
 import { Download, Search, RefreshCw } from 'lucide-react';
-import TxTable from './TxTable';
+import TxTable from '../components/TxTable';
 import { txMeta } from '../utils/format';
 
 const FILTERS = [
