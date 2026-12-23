@@ -1,5 +1,6 @@
 // backend/models/User.js
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 
 const userSchema = new mongoose.Schema({
   username: { type: String, required: true, unique: true, trim: true },
@@ -12,12 +13,12 @@ const userSchema = new mongoose.Schema({
 });
 
 // Auto-generate unique simulated wallet address if not provided
-userSchema.pre('save', function (next) {
+// (Mongoose 9: pre hooks no longer receive a `next` callback.)
+userSchema.pre('save', function assignWalletAddress() {
   if (!this.walletAddress) {
-    const randomHex = Math.random().toString(16).substring(2, 10) + Math.random().toString(16).substring(2, 10);
-    this.walletAddress = '0x' + randomHex.toUpperCase();
+    // 20 random bytes -> 40 hex chars, the same shape as an Ethereum address
+    this.walletAddress = '0x' + crypto.randomBytes(20).toString('hex');
   }
-  next();
 });
 
 module.exports = mongoose.model('User', userSchema);

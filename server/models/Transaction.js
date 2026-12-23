@@ -5,7 +5,7 @@ const transactionSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   type: { 
     type: String, 
-    enum: ['mine', 'buy', 'transfer_send', 'transfer_receive', 'stake', 'unstake'], 
+    enum: ['mine', 'buy', 'transfer_send', 'transfer_receive', 'stake', 'unstake', 'yield'], 
     required: true 
   },
   amount: { type: Number, required: true },
@@ -14,5 +14,7 @@ const transactionSchema = new mongoose.Schema({
   blockHeight: { type: Number, default: 1 },
   date: { type: Date, default: Date.now }
 });
+
+transactionSchema.index({ userId: 1, date: -1 });
 
 module.exports = mongoose.model('Transaction', transactionSchema);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useAuth, API_URL } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -9,6 +9,23 @@ export default function StakingVault() {
   const [amount, setAmount] = useState('');
   const [tab, setTab] = useState('stake');
   const [loading, setLoading] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  // Tick once a second so the accrued yield counts up live.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const apy = user?.stakingApy ?? 0.085;
+  const staked = user?.stakedAmount || 0;
+  const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+  const pendingYield =
+    staked > 0 && user?.lastStakedAt
+      ? staked * apy * (Math.max(0, now - new Date(user.lastStakedAt).getTime()) / YEAR_MS)
+      : 0;
+  const unstakeable = staked + pendingYield;
+  const fmt = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 4 });
 
   const handleStaking = async (e) => {
     e.preventDefault();
@@ -26,14 +43,13 @@ export default function StakingVault() {
     try {
       setLoading(true);
       const res = await axios.post(`${API_URL}/wallet/stake`, {
-        userId: user._id,
         amount: stakeVal,
         action: tab
       });
 
       toast.success(res.data.message);
       setAmount('');
-      refreshUserData(user._id);
+      refreshUserData();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Vault operation failed');
     } finally {
@@ -74,10 +90,10 @@ export default function StakingVault() {
             <Lock size={16} color="#c084fc" /> Total Staked
           </div>
           <div className="stat-box-value">
-            {user?.stakedAmount?.toLocaleString() || 0} <span style={{ fontSize: '1.2rem', color: '#c084fc' }}>ATH</span>
+            {fmt(staked)} <span style={{ fontSize: '1.2rem', color: '#c084fc' }}>ATH</span>
           </div>
           <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: '0.4rem' }}>
-            Compounding per confirmed block
+            Accrued yield: <strong style={{ color: '#34d399', fontFamily: 'var(--font-code)' }}>+{pendingYield.toFixed(6)} ATH</strong>
           </div>
         </div>
 
@@ -86,10 +102,10 @@ export default function StakingVault() {
             <Percent size={16} color="#34d399" /> Current APY Yield
           </div>
           <div className="stat-box-value" style={{ color: '#34d399' }}>
-            8.50%
+            {(apy * 100).toFixed(2)}%
           </div>
           <div style={{ fontSize: '0.85rem', color: '#34d399', marginTop: '0.4rem', fontWeight: 700 }}>
-            Automated testnet reward distribution
+            Compounded into your stake on every deposit or withdrawal
           </div>
         </div>
       </div>
@@ -159,10 +175,10 @@ export default function StakingVault() {
               </label>
               <button 
                 type="button" 
-                onClick={() => setAmount(String(tab === 'stake' ? user?.balance || 0 : user?.stakedAmount || 0))}
+                onClick={() => setAmount(String(tab === 'stake' ? user?.balance || 0 : Math.floor(unstakeable * 1e6) / 1e6))}
                 style={{ background: 'none', border: 'none', color: '#c084fc', fontSize: '0.85rem', cursor: 'pointer', fontWeight: 800 }}
               >
-                Available: {tab === 'stake' ? `${user?.balance || 0} ATH` : `${user?.stakedAmount || 0} ATH`}
+                Available: {tab === 'stake' ? `${user?.balance || 0} ATH` : `${fmt(unstakeable)} ATH`}
               </button>
             </div>
             <div style={{ position: 'relative' }}>
